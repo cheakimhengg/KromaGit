@@ -138,6 +138,9 @@ function wholeFile(mode: 'stage' | 'unstage' | 'discard') {
 
 const repoPath = computed(() => repos.activeTab?.path ?? '')
 const view = computed({ get: () => ui.diffView, set: (v) => (ui.diffView = v) })
+watch(view, (v) => {
+  if (v === 'diff') histTarget.value = null
+})
 
 /** Contiguous runs of changed rows across all hunks, in display order (inline or split). */
 interface ChangeBlock {
@@ -602,7 +605,7 @@ const numColor = (l: DiffLine) => (l.kind === 'add' ? 'text-success/80' : l.kind
 <template>
   <div class="relative flex h-full min-w-0 flex-col bg-bg">
     <div class="flex h-11 shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-2 [scrollbar-width:none]">
-      <button type="button" class="tb-icon" title="Close (Esc)" @click="ui.closeDiff()"><X :size="16" /></button>
+      <button type="button" class="tb-icon" :title="view !== 'diff' ? 'Back to the file (Esc)' : 'Close (Esc)'" @click="view !== 'diff' ? (view = 'diff') : ui.closeDiff()"><X :size="16" /></button>
       <span class="min-w-[120px] flex-1 truncate font-mono text-[13px]" :title="tgt.oldPath ? `${tgt.oldPath} → ${tgt.path}` : tgt.path">
         <span v-if="tgt.oldPath" class="text-faint">{{ tgt.oldPath }} → </span><span class="text-muted">{{ dirName }}</span><span class="font-semibold text-fg">{{ baseName }}</span>
       </span>

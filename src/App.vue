@@ -77,6 +77,7 @@ function onEscape(e: KeyboardEvent) {
     return
   }
   if (ui.home && repos.active) ui.home = false
+  else if (ui.centerView === 'diff' && ui.diffView !== 'diff') ui.diffView = 'diff'
   else if (ui.centerView === 'diff') ui.closeDiff()
   else if (ui.centerView !== 'graph') ui.showPanel('graph')
   else if (ui.selectedCommit) ui.selectCommit(null)

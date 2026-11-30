@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { AlertTriangle, AppWindow, Archive, Check, Clock, Code2, Copy, FileDiff, FolderOpen, FolderTree, List, Loader2, Minus, Pencil, Plus, Split, Trash2, Undo2, User } from '@/lib/icons'
+import { computed, nextTick, ref, watch } from 'vue'
+import { AlertTriangle, AppWindow, Archive, Check, Clock, Code2, Copy, FileDiff, FolderOpen, FolderTree, List, Loader2, Minus, Pencil, Plus, Search, Split, Trash2, Undo2, User } from '@/lib/icons'
 import { isMac } from '@/lib/shortcuts'
 import { useAiStore } from '@/stores/ai'
 import FileList from './FileList.vue'
@@ -22,6 +22,30 @@ const ui = useUiStore()
 const wc = computed(() => repos.active?.snapshot.workingCopy ?? { staged: [], unstaged: [] })
 const conflicts = computed(() => wc.value.unstaged.filter((f) => f.status === 'U'))
 const changes = computed(() => wc.value.unstaged.filter((f) => f.status !== 'U'))
+
+const searching = ref(false)
+const fileQuery = ref('')
+const searchInput = ref<HTMLInputElement | null>(null)
+const matches = (f: FileChange) => {
+  const q = fileQuery.value.trim().toLowerCase()
+  return !q || f.path.toLowerCase().includes(q) || !!f.oldPath?.toLowerCase().includes(q)
+}
+const shownConflicts = computed(() => conflicts.value.filter(matches))
+const shownChanges = computed(() => changes.value.filter(matches))
+const shownStaged = computed(() => wc.value.staged.filter(matches))
+const filtering = computed(() => searching.value && fileQuery.value.trim() !== '')
+async function toggleSearch() {
+  searching.value = !searching.value
+  if (!searching.value) fileQuery.value = ''
+  else {
+    await nextTick()
+    searchInput.value?.focus()
+  }
+}
+watch(() => repos.activeTabId, () => {
+  searching.value = false
+  fileQuery.value = ''
+})
 const loading = computed(() => !!repos.active?.loading.status)
 const amending = ref(false)
 const hasHead = computed(() => !!repos.active?.snapshot.head.oid)
@@ -88,6 +112,7 @@ function showFileView(file: FileChange, staged: boolean, view: 'history' | 'blam
       <Loader2 v-if="loading" :size="14" class="ml-1 animate-spin text-faint" />
       <div class="flex-1" />
       <template v-if="!showClean">
+        <button type="button" class="hbtn" :class="{ on: searching }" title="Filter files" @click="toggleSearch"><Search :size="16" /></button>
         <button
           type="button" class="hbtn" :disabled="totalFiles < 2 || !!ops.running || ai.split.status === 'running'"
           title="AI: suggest how to split these changes into several commits"
@@ -97,6 +122,10 @@ function showFileView(file: FileChange, staged: boolean, view: 'history' | 'blam
         <button type="button" class="hbtn" :class="{ on: ui.fileViewMode === 'list' }" title="List view" @click="ui.fileViewMode = 'list'"><List :size="16" /></button>
         <button type="button" class="hbtn" :class="{ on: ui.fileViewMode === 'tree' }" title="Tree view" @click="ui.fileViewMode = 'tree'"><FolderTree :size="16" /></button>
       </template>
+    </div>
+    <div v-if="searching && !showClean" class="relative shrink-0 px-3 pt-2 pb-1">
+      <Search :size="13" class="gw-search-icon left-5.5 mt-1" />
+      <input ref="searchInput" v-model="fileQuery" class="gw-input gw-search" placeholder="Filter by path…" spellcheck="false" @keydown.esc.stop="toggleSearch" />
     </div>
 
     <div v-if="showClean" class="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-16 text-center">
@@ -135,7 +164,7 @@ function showFileView(file: FileChange, staged: boolean, view: 'history' | 'blam
         </div>
         <p class="px-3 pb-1.5 text-[12px] text-faint">Resolve each file, then {{ repos.active?.snapshot.operation === 'merge' ? 'commit to finish the merge' : 'continue' }}.</p>
         <button
-          v-for="f in conflicts" :key="f.path" type="button"
+          v-for="f in shownConflicts" :key="f.path" type="button"
           class="group flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-danger/10"
           :title="`Resolve ${f.path}`"
           @click="ui.conflictPath = f.path"
@@ -158,19 +187,19 @@ function showFileView(file: FileChange, staged: boolean, view: 'history' | 'blam
           <CountBadge :count="changes.length" />
           <div class="flex-1" />
           <button
-            type="button" :disabled="!wc.unstaged.length || !!ops.running"
+            type="button" :disabled="(filtering ? !shownChanges.length : !wc.unstaged.length) || !!ops.running"
             class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-30"
-            @click="git.discardAll()"
-          ><Trash2 :size="12" />Discard all</button>
+            @click="filtering ? git.discard(shownChanges) : git.discardAll()"
+          ><Trash2 :size="12" />{{ filtering ? `Discard ${shownChanges.length}` : 'Discard all' }}</button>
           <button
-            type="button" :disabled="!wc.unstaged.length || !!ops.running"
+            type="button" :disabled="(filtering ? !shownChanges.length : !wc.unstaged.length) || !!ops.running"
             class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-muted hover:bg-success/10 hover:text-success disabled:opacity-30"
-            @click="git.stageAll()"
-          ><Plus :size="12" />Stage all</button>
+            @click="filtering ? git.stage(shownChanges) : git.stageAll()"
+          ><Plus :size="12" />{{ filtering ? `Stage ${shownChanges.length}` : 'Stage all' }}</button>
         </div>
         <FileList
           class="min-h-0 flex-1"
-          :files="changes" :mode="ui.fileViewMode" :checked="false" :active-path="activePath('unstaged')"
+          :files="shownChanges" :mode="ui.fileViewMode" :checked="false" :active-path="activePath('unstaged')"
           @open="(f) => open(f, false)" @toggle="(_f, fs) => git.stage(fs)" @menu="(e, f, fs) => fileMenu(e, f, false, fs)"
         >
           <template #empty><div v-if="!loading" class="px-3 py-2 text-[12px] text-faint italic">No unstaged changes</div></template>
@@ -183,20 +212,20 @@ function showFileView(file: FileChange, staged: boolean, view: 'history' | 'blam
           <CountBadge :count="wc.staged.length" />
           <div class="flex-1" />
           <button
-            type="button" :disabled="!wc.staged.length || !!ops.running || !hasHead"
+            type="button" :disabled="(filtering ? !shownStaged.length : !wc.staged.length) || !!ops.running || !hasHead"
             class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-30"
             title="Throw away the staged changes (back to the last commit)"
-            @click="git.discardStaged()"
-          ><Trash2 :size="12" />Discard all</button>
+            @click="filtering ? git.discardStaged(shownStaged) : git.discardStaged()"
+          ><Trash2 :size="12" />{{ filtering ? `Discard ${shownStaged.length}` : 'Discard all' }}</button>
           <button
-            type="button" :disabled="!wc.staged.length || !!ops.running"
+            type="button" :disabled="(filtering ? !shownStaged.length : !wc.staged.length) || !!ops.running"
             class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
-            @click="git.unstageAll()"
-          ><Minus :size="12" />Unstage all</button>
+            @click="filtering ? git.unstage(shownStaged) : git.unstageAll()"
+          ><Minus :size="12" />{{ filtering ? `Unstage ${shownStaged.length}` : 'Unstage all' }}</button>
         </div>
         <FileList
           class="min-h-0 flex-1"
-          :files="wc.staged" :mode="ui.fileViewMode" :checked="true" :active-path="activePath('staged')"
+          :files="shownStaged" :mode="ui.fileViewMode" :checked="true" :active-path="activePath('staged')"
           @open="(f) => open(f, true)" @toggle="(_f, fs) => git.unstage(fs)" @menu="(e, f, fs) => fileMenu(e, f, true, fs)"
         >
           <template #empty><div v-if="!loading" class="px-3 py-2 text-[12px] text-faint italic">Nothing staged yet</div></template>

@@ -100,8 +100,8 @@ export async function discardAll() {
   })
 }
 
-export async function discardStaged() {
-  const files = snapshot()?.workingCopy.staged ?? []
+export async function discardStaged(only?: FileChange[]) {
+  const files = only ?? snapshot()?.workingCopy.staged ?? []
   if (!files.length) return
   const ok = await ui().confirm({
     title: `Discard all ${files.length} staged ${files.length === 1 ? 'change' : 'changes'}?`,
@@ -495,6 +495,19 @@ export async function push(opts: { force?: boolean; setUpstream?: boolean } = {}
         ? `Pushed ${snap.head.ahead} ${snap.head.ahead === 1 ? 'commit' : 'commits'} to ${snap.head.upstream ?? remote}`
         : `Pushed ${branch}`,
     onError: async (msg) => {
+      const sub = /submodule paths contain changes that can not be found on any\s+remote:\s*([^\s]+)/i.exec(msg)
+      if (sub) {
+        const subPath = sub[1]
+        const root = useReposStore().activeTab?.path?.replace(/\/+$/, '') ?? ''
+        const name = subPath.split('/').pop()
+        ui().toast({
+          kind: 'error',
+          title: `Push ${name} first`,
+          detail: `This commit points to a ${name} commit that isn't on its remote yet.`,
+          action: { label: `Open ${name}`, run: () => void useReposStore().openRepoAt(`${root}/${subPath}`) },
+        }, 12000)
+        return true
+      }
       if (!/\[rejected\]|non-fast-forward|fetch first/i.test(msg)) return false
       ui().toast({ kind: 'error', title: 'Push rejected', detail: 'The remote has commits you do not have. Pull first, or force push if you meant to rewrite history.' }, 9000)
       return true
