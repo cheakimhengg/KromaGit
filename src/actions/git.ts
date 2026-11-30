@@ -609,6 +609,22 @@ export async function stashPush() {
   })
 }
 
+/** Stashes only these files (their staged and unstaged changes); everything else stays in the working copy. */
+export async function stashFiles(files: FileChange[]) {
+  const n = files.length
+  const r = await ui().prompt({
+    title: n === 1 ? `Stash ${files[0].path.split('/').pop()}` : `Stash ${n} files`,
+    fields: [{ key: 'message', label: 'Message', optional: true, placeholder: 'WIP: …' }],
+    confirmLabel: 'Stash',
+  })
+  if (!r) return
+  const action: GitAction = { type: 'stashPush', message: r.values.message.trim() || null, includeUntracked: files.some((f) => f.status === '?'), paths: pathsOf(files) }
+  return ops().run(n === 1 ? 'Stash file' : `Stash ${n} files`, action, {
+    success: n === 1 ? 'Stashed 1 file' : `Stashed ${n} files`,
+    undo: () => ({ undo: [{ type: 'stashPop', index: 0 }], redo: [action] }),
+  })
+}
+
 export function stashPop(index = 0) {
   return ops().run(`Pop stash@{${index}}`, { type: 'stashPop', index }, { onError: conflictHandler })
 }
@@ -649,6 +665,43 @@ export async function openInEditor(file?: string) {
   const u = ui()
   const shownFile = u.centerView === 'diff' && u.diffSource !== 'commit' ? u.diffPath ?? undefined : undefined
   await gitApi.openInEditor(path, file ?? shownFile).catch((e) => ui().toast({ kind: 'error', title: 'Could not open editor', detail: errorMessage(e) }))
+}
+
+export async function revealFile(file: string) {
+  const path = useReposStore().activeTab?.path
+  if (path) await gitApi.revealFile(path, file).catch((e) => ui().toast({ kind: 'error', title: 'Could not show the file', detail: errorMessage(e) }))
+}
+
+export async function openFileDefault(file: string) {
+  const path = useReposStore().activeTab?.path
+  if (path) await gitApi.openFileDefault(path, file).catch((e) => ui().toast({ kind: 'error', title: 'Could not open the file', detail: errorMessage(e) }))
+}
+
+export function copyAbsolutePath(file: string) {
+  const root = useReposStore().activeTab?.path ?? ''
+  return copyText(`${root.replace(/\/+$/, '')}/${file}`, 'Copied path')
+}
+
+export async function deleteFile(file: FileChange) {
+  const repos = useReposStore()
+  const path = repos.activeTab?.path
+  if (!path) return
+  const name = file.path.split('/').pop()
+  const untracked = file.status === '?'
+  const ok = await ui().confirm({
+    title: `Delete ${name}?`,
+    message: untracked ? "It's a new file, so this can't be undone." : 'You can bring it back with Discard changes.',
+    confirmLabel: 'Delete',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await gitApi.deleteFile(path, file.path)
+    ui().toast({ kind: 'success', title: `Deleted ${name}` }, 2500)
+  } catch (e) {
+    ui().toast({ kind: 'error', title: `Could not delete ${name}`, detail: errorMessage(e) })
+  }
+  await repos.pollStatus()
 }
 
 export async function copyText(text: string, what = 'Copied') {

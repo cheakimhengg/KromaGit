@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { AlertTriangle, Check, Code2, Copy, FileDiff, FolderTree, List, Loader2, Minus, Pencil, Plus, Split, Trash2, Undo2 } from '@/lib/icons'
+import { AlertTriangle, AppWindow, Archive, Check, Clock, Code2, Copy, FileDiff, FolderOpen, FolderTree, List, Loader2, Minus, Pencil, Plus, Split, Trash2, Undo2, User } from '@/lib/icons'
+import { isMac } from '@/lib/shortcuts'
 import { useAiStore } from '@/stores/ai'
 import FileList from './FileList.vue'
 import CommitBox from './CommitBox.vue'
@@ -42,18 +43,41 @@ function fileMenu(e: MouseEvent, file: FileChange, staged: boolean, files: FileC
     const n = files.length
     ui.openMenu(e, [
       { label: staged ? `Unstage ${n} files` : `Stage ${n} files`, icon: staged ? Minus : Plus, action: () => (staged ? git.unstage(files) : git.stage(files)) },
+      { label: `Stash ${n} files…`, icon: Archive, action: () => git.stashFiles(files) },
       { label: `Copy ${n} paths`, icon: Copy, action: () => git.copyText(files.map((f) => f.path).join('\n')) },
       ...(staged ? [] : [{ separator: true }, { label: `Discard ${n} files…`, icon: Undo2, danger: true, action: () => git.discard(files) }]),
     ])
     return
   }
+  const gone = file.status === 'D'
+  const isNew = file.status === '?' || file.status === 'A'
+  const finder = isMac ? 'Show in Finder' : navigator.userAgent.includes('Windows') ? 'Show in Explorer' : 'Show in folder'
   ui.openMenu(e, [
     { label: staged ? 'Unstage file' : 'Stage file', icon: staged ? Minus : Plus, action: () => (staged ? git.unstage([file]) : git.stage([file])) },
+    { label: 'Stash this file…', icon: Archive, action: () => git.stashFiles([file]) },
+    { separator: true },
     { label: 'Open diff', icon: FileDiff, action: () => open(file, staged, false) },
-    { label: 'Open in editor', icon: Code2, disabled: file.status === 'D', action: () => git.openInEditor(file.path) },
-    { label: 'Copy path', icon: Copy, action: () => git.copyText(file.path) },
-    ...(staged ? [] : [{ separator: true }, { label: 'Discard changes…', icon: Undo2, danger: true, action: () => git.discard([file]) }]),
+    { label: 'Open in editor', icon: Code2, disabled: gone, action: () => git.openInEditor(file.path) },
+    { label: isNew ? 'File history (no commits yet)' : 'File history', icon: Clock, disabled: isNew, action: () => showFileView(file, staged, 'history') },
+    { label: isNew ? 'Blame (no commits yet)' : 'Blame', icon: User, disabled: isNew || gone, action: () => showFileView(file, staged, 'blame') },
+    { label: 'Open in default app', icon: AppWindow, disabled: gone, action: () => git.openFileDefault(file.path) },
+    { label: finder, icon: FolderOpen, disabled: gone, action: () => git.revealFile(file.path) },
+    { separator: true },
+    { label: 'Copy path', icon: Copy, action: () => git.copyText(file.path, 'Copied path') },
+    { label: 'Copy absolute path', icon: Copy, action: () => git.copyAbsolutePath(file.path) },
+    ...(staged
+      ? []
+      : [
+          { separator: true },
+          { label: 'Discard changes…', icon: Undo2, danger: true, action: () => git.discard([file]) },
+          { label: 'Delete file…', icon: Trash2, danger: true, disabled: gone, action: () => git.deleteFile(file) },
+        ]),
   ])
+}
+
+function showFileView(file: FileChange, staged: boolean, view: 'history' | 'blame') {
+  open(file, staged, false)
+  ui.diffView = view
 }
 </script>
 

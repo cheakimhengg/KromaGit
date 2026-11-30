@@ -251,7 +251,7 @@ export type GitAction =
   | { type: 'revertMany'; hashes: string[] }
   | { type: 'revert'; hash: string }
   | { type: 'reset'; target: string; mode: ResetMode }
-  | { type: 'stashPush'; message: string | null; includeUntracked: boolean }
+  | { type: 'stashPush'; message: string | null; includeUntracked: boolean; paths?: string[] }
   | { type: 'stashPop'; index: number }
   | { type: 'stashApply'; index: number }
   | { type: 'stashApplyOid'; oid: string }

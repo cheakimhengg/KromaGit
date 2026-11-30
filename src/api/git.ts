@@ -23,6 +23,9 @@ export interface GitApi {
   openInTerminal(path: string): Promise<void>
   openInEditor(path: string, file?: string): Promise<void>
   openUrl(url: string): Promise<void>
+  revealFile(repo: string, file: string): Promise<void>
+  openFileDefault(repo: string, file: string): Promise<void>
+  deleteFile(repo: string, file: string): Promise<void>
 }
 
 export interface DiffOptions {
@@ -95,6 +98,9 @@ const tauriApi: GitApi = {
   openInTerminal: (path) => invoke<void>('open_in_terminal', { path }),
   openInEditor: (path, file) => invoke<void>('open_in_editor', { path, file: file ?? null }),
   openUrl: (url) => invoke<void>('open_url', { url }),
+  revealFile: (repo, file) => invoke<void>('reveal_file', { repo, file }),
+  openFileDefault: (repo, file) => invoke<void>('open_file_default', { repo, file }),
+  deleteFile: (repo, file) => invoke<void>('delete_file', { repo, file }),
 }
 
 export const gitApi: GitApi = inTauri ? tauriApi : mockApi

@@ -93,6 +93,21 @@ pub async fn open_in_terminal(app: tauri::AppHandle, path: String) -> AppResult<
 }
 
 #[tauri::command]
+pub async fn reveal_file(repo: String, file: String) -> AppResult<()> {
+    blocking(move || crate::system::reveal_file(&repo, &file)).await
+}
+
+#[tauri::command]
+pub async fn open_file_default(repo: String, file: String) -> AppResult<()> {
+    blocking(move || crate::system::open_file_default(&repo, &file)).await
+}
+
+#[tauri::command]
+pub async fn delete_file(repo: String, file: String) -> AppResult<()> {
+    blocking(move || crate::system::delete_file(&repo, &file)).await
+}
+
+#[tauri::command]
 pub async fn open_url(url: String) -> AppResult<()> {
     blocking(move || crate::system::open_url(&url)).await
 }

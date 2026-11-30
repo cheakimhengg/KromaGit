@@ -15,6 +15,56 @@ fn spawn(program: &str, args: &[&str]) -> bool {
         .is_ok()
 }
 
+/// A file inside the repository, refusing paths that escape it.
+pub fn repo_file(repo: &str, file: &str) -> AppResult<std::path::PathBuf> {
+    let root = Path::new(repo).canonicalize()?;
+    let joined = root.join(file);
+    let full = joined.canonicalize().unwrap_or(joined);
+    if !full.starts_with(&root) || file.split(['/', '\\']).any(|p| p == "..") {
+        return Err(AppError::Internal("That file is outside the repository.".into()));
+    }
+    Ok(full)
+}
+
+/// Shows the file selected in Finder / Explorer (Linux opens its folder).
+pub fn reveal_file(repo: &str, file: &str) -> AppResult<()> {
+    let full = repo_file(repo, file)?;
+    let p = full.to_string_lossy().into_owned();
+    let opened = if cfg!(target_os = "macos") {
+        spawn("open", &["-R", &p])
+    } else if cfg!(target_os = "windows") {
+        spawn("explorer", &[&format!("/select,{p}")])
+    } else {
+        let dir = full.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or(p);
+        spawn("xdg-open", &[&dir])
+    };
+    if opened { Ok(()) } else { Err(AppError::Internal("Could not show the file.".into())) }
+}
+
+/// Opens the file with the app the system uses for that file type.
+pub fn open_file_default(repo: &str, file: &str) -> AppResult<()> {
+    let full = repo_file(repo, file)?;
+    let p = full.to_string_lossy().into_owned();
+    let opened = if cfg!(target_os = "macos") {
+        spawn("open", &[&p])
+    } else if cfg!(target_os = "windows") {
+        spawn("explorer", &[&p])
+    } else {
+        spawn("xdg-open", &[&p])
+    };
+    if opened { Ok(()) } else { Err(AppError::Internal("Could not open the file.".into())) }
+}
+
+/// Deletes a file from disk; for a tracked file git then shows it as deleted and Discard brings it back.
+pub fn delete_file(repo: &str, file: &str) -> AppResult<()> {
+    let full = repo_file(repo, file)?;
+    if full.is_dir() {
+        return Err(AppError::Internal("That is a folder, not a file.".into()));
+    }
+    std::fs::remove_file(full)?;
+    Ok(())
+}
+
 /// Opens a web link (e.g. the "create merge request" link a server sends after a push) in the default browser.
 pub fn open_url(url: &str) -> AppResult<()> {
     let ok_url = (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(|c| c.is_whitespace() || c.is_control());
@@ -165,5 +215,32 @@ mod startup_tests {
         let dir = std::env::temp_dir().to_string_lossy().to_string();
         let args = [dir.clone(), "--flag".into(), "/definitely/missing".into(), "#".into(), "or".into(), dir.clone()];
         assert_eq!(super::startup_dirs(args.into_iter()), vec![dir]);
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    #[test]
+    fn repo_file_stays_inside_the_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let repo = dir.path().to_str().unwrap();
+        assert!(repo_file(repo, "a.txt").is_ok());
+        assert!(repo_file(repo, "new/not-yet.txt").is_ok());
+        assert!(repo_file(repo, "../outside.txt").is_err());
+        assert!(repo_file(repo, "sub/../../outside.txt").is_err());
+    }
+
+    #[test]
+    fn deletes_a_file_but_not_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        std::fs::create_dir(dir.path().join("d")).unwrap();
+        let repo = dir.path().to_str().unwrap();
+        delete_file(repo, "a.txt").unwrap();
+        assert!(!dir.path().join("a.txt").exists());
+        assert!(delete_file(repo, "d").is_err());
     }
 }

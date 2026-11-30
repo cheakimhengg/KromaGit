@@ -98,6 +98,9 @@ export const mockApi: GitApi = {
   runAction: (path, action) => delay(mockAction(path, action), 150),
   openInTerminal: () => delay(undefined),
   openInEditor: () => delay(undefined),
+  revealFile: () => delay(undefined),
+  openFileDefault: () => delay(undefined),
+  deleteFile: () => delay(undefined),
   openUrl: (url) => {
     window.open(url, '_blank', 'noopener')
     return delay(undefined)

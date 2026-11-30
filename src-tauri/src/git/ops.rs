@@ -50,7 +50,7 @@ pub enum Action {
     /// Several commits in one go, newest first, each as its own revert commit.
     RevertMany { hashes: Vec<String> },
     Reset { target: String, mode: String },
-    StashPush { message: Option<String>, include_untracked: bool },
+    StashPush { message: Option<String>, include_untracked: bool, #[serde(default)] paths: Vec<String> },
     StashPop { index: u32 },
     StashApply { index: u32 },
     StashApplyOid { oid: String },
@@ -642,13 +642,17 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             git.run(&["reset", "-q", flag, target])?;
             Out { data: backup, text: String::new() }
         }
-        StashPush { message, include_untracked } => {
+        StashPush { message, include_untracked, paths } => {
             let mut args = vec!["stash", "push"];
             if *include_untracked {
                 args.push("-u");
             }
             if let Some(m) = message.as_deref().filter(|m| !m.trim().is_empty()) {
                 args.extend(["-m", m]);
+            }
+            if !paths.is_empty() {
+                args.push("--");
+                args.extend(paths.iter().map(String::as_str));
             }
             Out { data: None, text: text(git.run(&args)?) }
         }

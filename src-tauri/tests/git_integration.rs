@@ -700,3 +700,26 @@ fn cherry_picks_and_reverts_several_commits_at_once() {
     git::ops::run_action(&g, &git::ops::Action::RevertMany { hashes: vec![n3, n2] }).unwrap();
     assert!(!d.join("c3.txt").exists() && !d.join("c2.txt").exists() && d.join("c1.txt").exists());
 }
+
+#[test]
+fn stashes_only_the_chosen_files() {
+    let tmp = sample_repo();
+    let d = tmp.path();
+    write(d, "a.txt", "changed a\n");
+    write(d, "b.txt", "changed b\n");
+    write(d, "new.txt", "brand new\n");
+    let g = Git::new(d.to_str().unwrap().to_string());
+    let action = git::ops::Action::StashPush {
+        message: Some("two files".into()),
+        include_untracked: true,
+        paths: vec!["a.txt".into(), "new.txt".into()],
+    };
+    git::ops::run_action(&g, &action).unwrap();
+    let status = g.run_string(&["status", "--porcelain"]).unwrap();
+    assert_eq!(status.trim(), "M b.txt", "{status}");
+    assert!(!d.join("new.txt").exists());
+    assert_eq!(g.run_string(&["stash", "list"]).unwrap().lines().count(), 1);
+    git::ops::run_action(&g, &git::ops::Action::StashPop { index: 0 }).unwrap();
+    assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "changed a\n");
+    assert!(d.join("new.txt").exists());
+}
