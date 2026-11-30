@@ -61,6 +61,8 @@ export interface Worktree {
   branch: string
   head?: string
   isMain: boolean
+  /** its folder is gone; git still remembers it */
+  prunable?: boolean
 }
 
 export interface Submodule {
@@ -246,6 +248,8 @@ export type GitAction =
   | { type: 'push'; remote: string | null; branch: string | null; setUpstream: boolean; force: boolean }
   | { type: 'merge'; target: string; mode?: 'noFf' | 'ffOnly' }
   | { type: 'rebase'; onto: string }
+  | { type: 'restoreMerge'; heads: string[]; message: string }
+  | { type: 'clearMergeState' }
   | { type: 'cherryPick'; hash: string }
   | { type: 'cherryPickMany'; hashes: string[] }
   | { type: 'revertMany'; hashes: string[] }
@@ -276,6 +280,8 @@ export interface FileHistoryEntry {
   commit: Commit
   /** the file's path in that commit (differs after a rename) */
   path: string
+  /** from the branch being merged (or commit being cherry-picked); not on HEAD until you commit */
+  incoming?: boolean
 }
 
 export interface BlameLine {

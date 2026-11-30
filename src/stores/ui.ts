@@ -137,6 +137,8 @@ export const useUiStore = defineStore('ui', () => {
   const settingsTab = ref<'appearance' | 'general' | 'ai' | 'repo' | 'workflow' | 'shortcuts' | 'updates'>('appearance')
   /** bumped to ask components to act (commit box, AI generate, graph search) */
   const commitRequest = ref(0)
+  /** asks the commit box to put back (undo) or remove (redo) a commit's message */
+  const commitMessage = ref<{ tabId: string; text: string; action: 'restore' | 'clear'; n: number } | null>(null)
   /** set to switch the commit box into amend mode; the commit box clears it */
   const amendPending = ref(false)
   const generateRequest = ref(0)
@@ -276,7 +278,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     sidebarCollapsed, sidebarSections, selectedCommit, centerView, diffTarget, diffPath, diffSource, diffMode, diffView, diffOptions, fileViewMode,
-    settingsOpen, conflictPath, settingsTab, paletteOpen, switcherOpen, repoMenuOpen, terminalOpen, terminalHeight, home, commitRequest, amendPending, generateRequest, searchRequest, previousView, menu, toasts, dialog,
+    settingsOpen, conflictPath, settingsTab, paletteOpen, switcherOpen, repoMenuOpen, terminalOpen, terminalHeight, home, commitRequest, commitMessage, amendPending, generateRequest, searchRequest, previousView, menu, toasts, dialog,
     selectCommit, openDiff, toggleDiff, closeDiff, showPanel, openSettings, requestCommit, requestGenerate, focusSearch, findInDiffRequest, resetForRepoSwitch, openMenu, openMenuBelow, closeMenu, toast, dismissToast, notWired,
     openDialog, closeDialog, confirm, prompt,
   }

@@ -81,6 +81,9 @@ pub struct Worktree {
     pub branch: String,
     pub head: String,
     pub is_main: bool,
+    /// Its folder is gone; git still remembers it until `git worktree prune`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prunable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

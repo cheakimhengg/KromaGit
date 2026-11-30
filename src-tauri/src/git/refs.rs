@@ -196,6 +196,7 @@ pub fn parse_worktrees(raw: &[u8]) -> Vec<Worktree> {
                 branch: String::new(),
                 head: String::new(),
                 is_main: out.is_empty(),
+                prunable: false,
             });
         } else if let Some(w) = current.as_mut() {
             if let Some(h) = token.strip_prefix("HEAD ") {
@@ -206,6 +207,8 @@ pub fn parse_worktrees(raw: &[u8]) -> Vec<Worktree> {
                 w.branch = "(detached)".into();
             } else if token == "bare" {
                 w.branch = "(bare)".into();
+            } else if token == "prunable" || token.starts_with("prunable ") {
+                w.prunable = true;
             }
         }
     }

@@ -26,6 +26,10 @@ pub enum Action {
     ApplySelection { path: String, source: String, hunks: Vec<HunkSelection>, discard: bool },
     ApplyPatch { patch: String, cached: bool, reverse: bool },
     Commit { message: String, amend: bool },
+    /// Puts a concluded merge back in progress (MERGE_HEAD + MERGE_MSG), e.g. when undoing the merge commit.
+    RestoreMerge { heads: Vec<String>, message: String },
+    /// Forgets an in-progress merge without touching the index or files (redo of a merge commit).
+    ClearMergeState,
     RewordHead { message: String },
     Checkout { branch: String },
     CheckoutDetached { target: String },
@@ -172,6 +176,39 @@ fn has_head(git: &Git) -> AppResult<bool> {
 fn is_merge_commit(git: &Git, hash: &str) -> AppResult<bool> {
     let out = git.run_string(&["rev-list", "--parents", "-n", "1", hash])?;
     Ok(out.split_whitespace().count() > 2)
+}
+
+fn git_path(git: &Git, name: &str) -> AppResult<std::path::PathBuf> {
+    let p = git.run_string(&["rev-parse", "--git-path", name])?;
+    Ok(git.cwd().join(p.trim()))
+}
+
+fn read_git_file(git: &Git, name: &str) -> Option<String> {
+    std::fs::read_to_string(git_path(git, name).ok()?).ok()
+}
+
+fn write_git_file(git: &Git, name: &str, content: &str) -> AppResult<()> {
+    std::fs::write(git_path(git, name)?, content)?;
+    Ok(())
+}
+
+/// `git switch`, but a branch held only by a worktree whose folder was deleted doesn't block it:
+/// the stale worktree record is pruned and the switch retried.
+fn switch_to(git: &Git, branch: &str) -> AppResult<()> {
+    match git.run(&["switch", "--no-guess", branch]) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let msg = e.to_string();
+            let held_by_missing = msg.contains("worktree at '")
+                && msg.split("worktree at '").nth(1).and_then(|r| r.split('\'').next()).is_some_and(|p| !std::path::Path::new(p).exists());
+            if !held_by_missing {
+                return Err(e);
+            }
+            git.run(&["worktree", "prune"])?;
+            git.run(&["switch", "--no-guess", branch])?;
+            Ok(())
+        }
+    }
 }
 
 fn network(git: &Git, args: &[&str]) -> AppResult<Out> {
@@ -444,11 +481,28 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             if *amend {
                 args.push("--amend");
             }
+            let merge_heads = if *amend { None } else { read_git_file(git, "MERGE_HEAD") };
             let out = git.run_with_input(&args, message.as_bytes())?;
-            Out { data: None, text: text(out) }
+            Out { data: merge_heads.map(|h| h.trim().to_string()).filter(|h| !h.is_empty()), text: text(out) }
+        }
+        RestoreMerge { heads, message } => {
+            if heads.is_empty() || heads.iter().any(|h| h.len() < 7 || !h.chars().all(|c| c.is_ascii_hexdigit())) {
+                return Err(AppError::Internal("Not a commit id.".into()));
+            }
+            write_git_file(git, "MERGE_HEAD", &format!("{}\n", heads.join("\n")))?;
+            write_git_file(git, "MERGE_MSG", &format!("{}\n", message.trim_end()))?;
+            Out::none()
+        }
+        ClearMergeState => {
+            for name in ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "AUTO_MERGE"] {
+                if let Ok(p) = git_path(git, name) {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            Out::none()
         }
         Checkout { branch } => {
-            git.run(&["switch", "--no-guess", branch])?;
+            switch_to(git, branch)?;
             Out::none()
         }
         CheckoutDetached { target } => {
@@ -460,7 +514,7 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             if rev_parse(git, &format!("refs/heads/{name}"))?.is_empty() {
                 git.run(&["switch", "-c", name, "--track", remote_branch])?;
             } else {
-                git.run(&["switch", "--no-guess", name])?;
+                switch_to(git, name)?;
                 if *reset {
                     // the user chose the remote version over local commits; --keep refuses rather than lose uncommitted work
                     git.run(&["reset", "--keep", remote_branch])?;

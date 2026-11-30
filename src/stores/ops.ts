@@ -11,11 +11,14 @@ export interface UndoEntry {
   redo: GitAction[]
   /** HEAD must still be here, otherwise the repo changed underneath us and undo is unsafe */
   guardOid: string | null
+  message?: string
 }
 
 export interface UndoPlan {
   undo: GitAction[]
   redo: GitAction[]
+  /** a commit's message: undo puts it back in the commit box, redo takes it out again */
+  message?: string
 }
 
 export interface RunOptions {
@@ -132,6 +135,7 @@ export const useOpsStore = defineStore('ops', () => {
         stack.redo.pop()
         stack.undo.push({ ...entry, guardOid })
       }
+      if (entry.message) ui.commitMessage = { tabId: tab.id, text: entry.message, action: direction === 'undo' ? 'restore' : 'clear', n: Date.now() }
       ui.toast({ kind: 'success', title: `${direction === 'undo' ? 'Undid' : 'Redid'}: ${entry.label}` }, 2500)
     } catch (e) {
       ui.toast({ kind: 'error', title: `${direction === 'undo' ? 'Undo' : 'Redo'} failed`, detail: errorMessage(e) }, 9000)

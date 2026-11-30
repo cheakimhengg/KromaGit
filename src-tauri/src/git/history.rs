@@ -15,6 +15,9 @@ pub struct FileHistoryEntry {
     pub commit: Commit,
     /// the file's path in that commit (differs from today's after a rename)
     pub path: String,
+    /// comes from the branch being merged (or the commit being cherry-picked) and is not on HEAD yet
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub incoming: bool,
 }
 
 fn check_path(path: &str) -> AppResult<()> {
@@ -28,14 +31,34 @@ pub fn file_history(git: &Git, path: &str, limit: usize) -> AppResult<Vec<FileHi
     check_path(path)?;
     let n = format!("-n{}", limit.clamp(1, 5000));
     let format = format!("--format={LOG_FORMAT}");
-    let commits = parse_log(&git.run(&["log", "--follow", "--no-color", "--decorate=full", "-z", &format, &n, "--", path])?);
-    let names = git.run(&["log", "--follow", "--no-color", "--format=%x01%H", "--name-only", "-z", &n, "--", path])?;
+    let incoming_tip = ["MERGE_HEAD", "CHERRY_PICK_HEAD"]
+        .into_iter()
+        .find(|r| git.run(&["rev-parse", "-q", "--verify", &format!("{r}^{{commit}}")]).is_ok());
+    let mut revs = vec!["HEAD"];
+    revs.extend(incoming_tip);
+    let mut log_args = vec!["log", "--follow", "--no-color", "--decorate=full", "-z", &format, &n];
+    log_args.extend(&revs);
+    log_args.extend(["--", path]);
+    let commits = parse_log(&git.run(&log_args)?);
+    let mut name_args = vec!["log", "--follow", "--no-color", "--format=%x01%H", "--name-only", "-z", &n];
+    name_args.extend(&revs);
+    name_args.extend(["--", path]);
+    let names = git.run(&name_args)?;
     let paths = parse_follow_names(&String::from_utf8_lossy(&names));
+    let incoming: std::collections::HashSet<String> = match incoming_tip {
+        Some(tip) => git
+            .run_string(&["rev-list", &format!("HEAD..{tip}")])?
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        None => Default::default(),
+    };
     Ok(commits
         .into_iter()
         .map(|c| {
             let p = paths.get(&c.hash).cloned().unwrap_or_else(|| path.to_string());
-            FileHistoryEntry { commit: c, path: p }
+            let incoming = incoming.contains(&c.hash);
+            FileHistoryEntry { commit: c, path: p, incoming }
         })
         .collect())
 }

@@ -723,3 +723,80 @@ fn stashes_only_the_chosen_files() {
     assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "changed a\n");
     assert!(d.join("new.txt").exists());
 }
+
+#[test]
+fn a_deleted_worktree_folder_does_not_block_checkout() {
+    let tmp = sample_repo();
+    let d = tmp.path();
+    let other = tempfile::tempdir().unwrap();
+    let wt = other.path().join("gone");
+    sh(d, &["worktree", "add", "-q", wt.to_str().unwrap(), "feature/x"]);
+    std::fs::remove_dir_all(&wt).unwrap();
+    let g = Git::new(d.to_str().unwrap().to_string());
+
+    let refs = git::refs::get_refs(&g).unwrap();
+    assert!(refs.worktrees.iter().any(|w| w.branch == "feature/x" && w.prunable));
+
+    git::ops::run_action(&g, &git::ops::Action::Checkout { branch: "feature/x".into() }).unwrap();
+    assert_eq!(g.run_string(&["branch", "--show-current"]).unwrap().trim(), "feature/x");
+    assert_eq!(git::refs::get_refs(&g).unwrap().worktrees.len(), 1);
+}
+
+#[test]
+fn file_history_includes_incoming_commits_during_a_merge() {
+    let tmp = sample_repo();
+    let d = tmp.path();
+    sh(d, &["checkout", "-qb", "incoming"]);
+    write(d, "a.txt", "one\nFROM INCOMING\nthree\n");
+    sh(d, &["commit", "-qam", "incoming change"]);
+    sh(d, &["checkout", "-q", "main"]);
+    write(d, "a.txt", "one\nFROM MAIN\nthree\n");
+    sh(d, &["commit", "-qam", "main change"]);
+    let _ = std::process::Command::new("git").args(["merge", "--no-ff", "-q", "incoming"]).current_dir(d).output();
+    let g = Git::new(d.to_str().unwrap().to_string());
+
+    let h = git::history::file_history(&g, "a.txt", 50).unwrap();
+    let incoming: Vec<_> = h.iter().filter(|e| e.incoming).map(|e| e.commit.subject.as_str()).collect();
+    assert_eq!(incoming, ["incoming change"]);
+    assert!(h.iter().any(|e| e.commit.subject == "main change" && !e.incoming));
+
+    sh(d, &["merge", "--abort"]);
+    let after = git::history::file_history(&g, "a.txt", 50).unwrap();
+    assert!(after.iter().all(|e| !e.incoming) && !after.iter().any(|e| e.commit.subject == "incoming change"));
+}
+
+#[test]
+fn undoing_a_merge_commit_puts_the_merge_back_in_progress() {
+    use git::ops::Action;
+    let tmp = sample_repo();
+    let d = tmp.path();
+    sh(d, &["checkout", "-qb", "incoming"]);
+    write(d, "a.txt", "one\nFROM INCOMING\nthree\n");
+    sh(d, &["commit", "-qam", "incoming change"]);
+    sh(d, &["checkout", "-q", "main"]);
+    write(d, "a.txt", "one\nFROM MAIN\nthree\n");
+    sh(d, &["commit", "-qam", "main change"]);
+    let _ = std::process::Command::new("git").args(["merge", "--no-ff", "-q", "incoming"]).current_dir(d).output();
+    write(d, "a.txt", "one\nRESOLVED\nthree\n");
+    sh(d, &["add", "a.txt"]);
+    let g = Git::new(d.to_str().unwrap().to_string());
+    let rev = |r: &str| g.run_string(&["rev-parse", r]).unwrap().trim().to_string();
+    let (before, incoming) = (rev("HEAD"), rev("incoming"));
+
+    let out = git::ops::run_action(&g, &Action::Commit { message: "Merge incoming".into(), amend: false }).unwrap();
+    assert_eq!(out.data.as_deref(), Some(incoming.as_str()));
+    let merged = rev("HEAD");
+
+    git::ops::run_action(&g, &Action::Reset { target: before.clone(), mode: "soft".into() }).unwrap();
+    git::ops::run_action(&g, &Action::RestoreMerge { heads: vec![incoming.clone()], message: "Merge incoming".into() }).unwrap();
+    assert_eq!(git::ops::operation_in_progress(&g).unwrap(), Some("merge"));
+    assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "one\nRESOLVED\nthree\n");
+    let h = git::history::file_history(&g, "a.txt", 50).unwrap();
+    assert!(h.iter().any(|e| e.incoming && e.commit.subject == "incoming change"));
+
+    git::ops::run_action(&g, &Action::ClearMergeState).unwrap();
+    git::ops::run_action(&g, &Action::Reset { target: merged.clone(), mode: "soft".into() }).unwrap();
+    assert!(git::ops::operation_in_progress(&g).unwrap().is_none());
+    assert_eq!(rev("HEAD"), merged);
+    assert_eq!(g.run_string(&["rev-list", "--parents", "-n1", "HEAD"]).unwrap().split_whitespace().count(), 3);
+}

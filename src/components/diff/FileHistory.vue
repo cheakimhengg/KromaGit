@@ -76,7 +76,7 @@ watch(
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13px] text-fg">{{ e.commit.subject }}</span>
           <span class="block truncate text-[12px] text-faint">
-            {{ e.commit.author.name }} · {{ relativeTime(e.commit.date) }}<template v-if="e.path !== path"> · <span class="text-warning">renamed</span></template>
+            {{ e.commit.author.name }} · {{ relativeTime(e.commit.date) }}<template v-if="e.path !== path"> · <span class="text-warning">renamed</span></template><template v-if="e.incoming"> · <span class="text-accent" title="From the branch you are merging; part of this branch once you commit the merge">incoming</span></template>
           </span>
         </span>
         <span class="shrink-0 rounded-md bg-surface-2 px-1.5 font-mono text-[11px] leading-[20px] text-muted">{{ e.commit.shortHash }}</span>

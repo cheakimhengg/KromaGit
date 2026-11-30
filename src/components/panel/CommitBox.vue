@@ -33,6 +33,24 @@ watch(
   { immediate: true },
 )
 const draft = computed<Draft>(() => drafts.get(repos.activeTabId)!)
+watch(
+  () => ui.commitMessage,
+  (req) => {
+    if (!req) return
+    if (!drafts.has(req.tabId)) drafts.set(req.tabId, { summary: '', description: '', amend: false, prefilled: null })
+    const d = drafts.get(req.tabId)!
+    const [summary, ...rest] = req.text.trim().split('\n')
+    const description = rest.join('\n').trim()
+    if (req.action === 'restore') {
+      if (d.summary.trim() || d.description.trim()) return
+      d.summary = summary
+      d.description = description
+    } else if (d.summary.trim() === summary.trim() && d.description.trim() === description) {
+      d.summary = ''
+      d.description = ''
+    }
+  },
+)
 watch(() => draft.value.amend, (on) => emit('amending', on), { immediate: true })
 watch(
   () => ui.amendPending,

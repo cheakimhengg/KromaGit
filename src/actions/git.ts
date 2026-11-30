@@ -159,10 +159,18 @@ export async function applySelection(target: DiffTarget, hunks: HunkSelection[],
 export function commit(message: string, amend: boolean) {
   return ops().run(amend ? 'Amend commit' : 'Commit', { type: 'commit', message, amend }, {
     success: amend ? 'Commit amended' : 'Committed',
-    undo: (o) => ({
-      undo: [o.before.oid ? { type: 'reset', target: o.before.oid, mode: 'soft' } : { type: 'deleteHeadRef' }],
-      redo: o.after.oid ? [{ type: 'reset', target: o.after.oid, mode: 'soft' }] : [],
-    }),
+    undo: (o) => {
+      const mergeHeads = o.data ? o.data.split('\n').map((h) => h.trim()).filter(Boolean) : []
+      const back: GitAction = o.before.oid ? { type: 'reset', target: o.before.oid, mode: 'soft' } : { type: 'deleteHeadRef' }
+      const forward: GitAction[] = o.after.oid ? [{ type: 'reset', target: o.after.oid, mode: 'soft' }] : []
+      const keep = amend ? {} : { message }
+      if (!mergeHeads.length) return { undo: [back], redo: forward, ...keep }
+      return {
+        undo: [back, { type: 'restoreMerge', heads: mergeHeads, message }],
+        redo: [{ type: 'clearMergeState' }, ...forward],
+        ...keep,
+      }
+    },
   })
 }
 
@@ -227,7 +235,7 @@ const samePath = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/
 /** The other worktree that has `branch` checked out; git won't check out one branch in two places. */
 function worktreeHolding(branch: string): string | null {
   const here = useReposStore().activeTab?.path ?? ''
-  const wt = snapshot()?.worktrees.find((w) => w.branch === branch && !samePath(w.path, here))
+  const wt = snapshot()?.worktrees.find((w) => w.branch === branch && !w.prunable && !samePath(w.path, here))
   return wt?.path ?? null
 }
 
