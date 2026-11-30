@@ -800,3 +800,37 @@ fn undoing_a_merge_commit_puts_the_merge_back_in_progress() {
     assert_eq!(rev("HEAD"), merged);
     assert_eq!(g.run_string(&["rev-list", "--parents", "-n1", "HEAD"]).unwrap().split_whitespace().count(), 3);
 }
+
+#[test]
+fn removes_worktrees_and_cleans_up_missing_ones() {
+    use git::ops::Action;
+    let tmp = sample_repo();
+    let d = tmp.path();
+    let other = tempfile::tempdir().unwrap();
+    let clean = other.path().join("clean");
+    let dirty = other.path().join("dirty");
+    let gone = other.path().join("gone");
+    sh(d, &["branch", "b1"]);
+    sh(d, &["branch", "b2"]);
+    sh(d, &["branch", "b3"]);
+    sh(d, &["worktree", "add", "-q", clean.to_str().unwrap(), "b1"]);
+    sh(d, &["worktree", "add", "-q", dirty.to_str().unwrap(), "b2"]);
+    sh(d, &["worktree", "add", "-q", gone.to_str().unwrap(), "b3"]);
+    write(&dirty, "a.txt", "uncommitted\n");
+    std::fs::remove_dir_all(&gone).unwrap();
+    let g = Git::new(d.to_str().unwrap().to_string());
+
+    git::ops::run_action(&g, &Action::WorktreeRemove { path: clean.to_str().unwrap().into(), force: false }).unwrap();
+    assert!(!clean.exists());
+
+    let err = git::ops::run_action(&g, &Action::WorktreeRemove { path: dirty.to_str().unwrap().into(), force: false }).unwrap_err().to_string();
+    assert!(err.contains("modified or untracked") || err.contains("--force"), "{err}");
+    assert!(dirty.exists());
+    git::ops::run_action(&g, &Action::WorktreeRemove { path: dirty.to_str().unwrap().into(), force: true }).unwrap();
+    assert!(!dirty.exists());
+
+    git::ops::run_action(&g, &Action::WorktreePrune).unwrap();
+    let wts = git::refs::get_refs(&g).unwrap().worktrees;
+    assert_eq!(wts.len(), 1);
+    assert!(g.run_string(&["branch", "--list", "b1", "b2", "b3"]).unwrap().lines().count() == 3, "branches stay");
+}

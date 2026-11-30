@@ -6,7 +6,7 @@ import { useOpsStore, type UndoPlan } from '@/stores/ops'
 import { useReposStore } from '@/stores/repos'
 import { useUiStore } from '@/stores/ui'
 import { gitApi, errorMessage } from '@/api/git'
-import type { DiffTarget, FileChange, GitAction, HeadState, HunkSelection, OpOutcome, PullMode, ResetMode } from '@/types/git'
+import type { DiffTarget, FileChange, GitAction, HeadState, HunkSelection, OpOutcome, PullMode, ResetMode, Worktree } from '@/types/git'
 
 const ops = () => useOpsStore()
 const ui = () => useUiStore()
@@ -686,6 +686,42 @@ export async function openInEditor(file?: string) {
   const u = ui()
   const shownFile = u.centerView === 'diff' && u.diffSource !== 'commit' ? u.diffPath ?? undefined : undefined
   await gitApi.openInEditor(path, file ?? shownFile).catch((e) => ui().toast({ kind: 'error', title: 'Could not open editor', detail: errorMessage(e) }))
+}
+
+/** Deletes a linked worktree's folder (its branch and commits stay); a worktree whose folder is already gone is just forgotten. */
+export async function removeWorktree(w: Worktree) {
+  const repos = useReposStore()
+  const folder = w.path.replace(/\/+$/, '').split('/').pop() || w.path
+  const closeTabs = () => {
+    for (const t of repos.tabs.filter((t) => t.path.replace(/\/+$/, '') === w.path.replace(/\/+$/, ''))) repos.closeTab(t.id)
+  }
+  if (w.prunable) {
+    await ops().run(`Clean up ${folder}`, { type: 'worktreePrune' }, { success: `Removed ${folder} from the list` })
+    closeTabs()
+    return
+  }
+  const ok = await ui().confirm({
+    title: `Remove ${folder}?`,
+    message: `Deletes the folder. Branch ${w.branch} and its commits stay.`,
+    confirmLabel: 'Remove',
+    danger: true,
+  })
+  if (!ok) return
+  const done = await ops().run(`Remove ${folder}`, { type: 'worktreeRemove', path: w.path }, {
+    success: `Removed ${folder}`,
+    onError: async (msg) => {
+      if (!/modified or untracked files|is dirty|use --force/i.test(msg)) return false
+      const force = await ui().confirm({
+        title: `${folder} has uncommitted changes`,
+        message: 'Removing it anyway deletes them for good.',
+        confirmLabel: 'Remove anyway',
+        danger: true,
+      })
+      if (force && (await ops().run(`Remove ${folder}`, { type: 'worktreeRemove', path: w.path, force: true }, { success: `Removed ${folder}` }))) closeTabs()
+      return true
+    },
+  })
+  if (done) closeTabs()
 }
 
 export async function revealFile(file: string) {

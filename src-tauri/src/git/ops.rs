@@ -64,6 +64,10 @@ pub enum Action {
     ContinueOperation,
     /// `git submodule update --init --recursive -- <path>`: checks out the commit the parent repo records
     SubmoduleUpdate { path: String },
+    /// `git worktree remove`: deletes a linked worktree's folder; its branch and commits stay.
+    WorktreeRemove { path: String, #[serde(default)] force: bool },
+    /// `git worktree prune`: forgets worktrees whose folders were deleted.
+    WorktreePrune,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
@@ -573,6 +577,22 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
         }
         SubmoduleUpdate { path } => {
             git.run(&["submodule", "update", "--init", "--recursive", "--", path])?;
+            Out::none()
+        }
+        WorktreeRemove { path, force } => {
+            if path.is_empty() || path.starts_with('-') {
+                return Err(AppError::Internal(format!("Not a worktree path: {path}")));
+            }
+            let mut args = vec!["worktree", "remove"];
+            if *force {
+                args.push("--force");
+            }
+            args.push(path);
+            git.run(&args)?;
+            Out::none()
+        }
+        WorktreePrune => {
+            git.run(&["worktree", "prune"])?;
             Out::none()
         }
         DeleteTag { name } => {

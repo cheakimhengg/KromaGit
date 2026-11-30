@@ -248,6 +248,8 @@ export type GitAction =
   | { type: 'push'; remote: string | null; branch: string | null; setUpstream: boolean; force: boolean }
   | { type: 'merge'; target: string; mode?: 'noFf' | 'ffOnly' }
   | { type: 'rebase'; onto: string }
+  | { type: 'worktreeRemove'; path: string; force?: boolean }
+  | { type: 'worktreePrune' }
   | { type: 'restoreMerge'; heads: string[]; message: string }
   | { type: 'clearMergeState' }
   | { type: 'cherryPick'; hash: string }

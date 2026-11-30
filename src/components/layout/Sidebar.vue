@@ -107,10 +107,15 @@ function submoduleMenu(e: MouseEvent, s: Submodule) {
 }
 
 function worktreeMenu(e: MouseEvent, w: Worktree) {
+  const here = (repos.activeTab?.path ?? '').replace(/\/+$/, '') === w.path.replace(/\/+$/, '')
   ui.openMenu(e, [
     { heading: true, mono: true, label: w.path },
-    { label: 'Open as repository', icon: FolderOpen, disabled: w.isMain, action: () => repos.openRepoAt(w.path) },
+    { label: 'Open as repository', icon: FolderOpen, disabled: w.isMain || here || w.prunable, action: () => repos.openRepoAt(w.path) },
     { label: 'Copy path', icon: Copy, action: () => copyText(w.path) },
+    { separator: true },
+    w.prunable
+      ? { label: 'Clean up (folder is gone)', icon: Trash2, action: () => git.removeWorktree(w) }
+      : { label: 'Remove worktree…', icon: Trash2, danger: true, disabled: w.isMain || here, action: () => git.removeWorktree(w) },
   ])
 }
 
@@ -211,13 +216,13 @@ function collapseAllSections() {
         <div
           v-for="w in worktrees" :key="w.path"
           class="flex h-7 shrink-0 cursor-pointer items-center whitespace-nowrap gap-1.5 rounded pr-2 pl-5 text-[13px] hover:bg-hover"
-          :title="w.isMain ? w.path : `${w.path} — double-click to open`"
-          @dblclick="!w.isMain && repos.openRepoAt(w.path)"
+          :title="w.prunable ? `${w.path} — folder is gone; right-click to clean up` : w.isMain ? w.path : `${w.path} — double-click to open`"
+          @dblclick="!w.isMain && !w.prunable && repos.openRepoAt(w.path)"
           @contextmenu="worktreeMenu($event, w)"
         >
           <FolderTree :size="14" class="shrink-0 text-faint" />
-          <span class="flex-1 truncate text-fg/85">{{ w.path.split('/').pop() }}</span>
-          <span class="truncate text-[11px] text-faint">{{ w.branch }}</span>
+          <span class="flex-1 truncate" :class="w.prunable ? 'text-faint line-through' : 'text-fg/85'">{{ w.path.split('/').pop() }}</span>
+          <span class="truncate text-[11px]" :class="w.prunable ? 'text-warning' : 'text-faint'">{{ w.prunable ? 'missing' : w.branch }}</span>
         </div>
       </SidebarSection>
 
