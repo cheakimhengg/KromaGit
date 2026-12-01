@@ -212,9 +212,27 @@ export function lastLine(output: string): string | undefined {
   return last && (FRIENDLY[last] ?? last)
 }
 
+/** Long-lived branches everyone pushes to; a merge request *from* them is never what you want after a push. */
+const SHARED_BRANCH = /^(main|master|production|prod|staging|stage|demo|develop|dev|release|releases?\/.+)$/i
+
+function sourceBranch(url: string): string | null {
+  try {
+    const u = new URL(url)
+    const gl = u.searchParams.get('merge_request[source_branch]')
+    if (gl) return gl
+    const gh = /\/pull\/new\/(.+)$/.exec(u.pathname)
+    if (gh) return decodeURIComponent(gh[1])
+    return u.searchParams.get('source') ?? null
+  } catch {
+    return null
+  }
+}
+
 /** The "create a merge/pull request" link GitLab, GitHub and Bitbucket print after pushing a branch. */
 export function reviewLink(output: string): { label: string; url: string } | null {
   const m = /^remote:\s+(https?:\/\/\S*(?:merge_requests\/new|\/pull\/new\/|pull-requests\/new)\S*)/m.exec(output)
   if (!m) return null
+  const branch = sourceBranch(m[1])
+  if (branch && SHARED_BRANCH.test(branch)) return null
   return { label: m[1].includes('merge_requests') ? 'Create merge request' : 'Create pull request', url: m[1] }
 }

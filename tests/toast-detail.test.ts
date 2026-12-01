@@ -52,3 +52,14 @@ describe('other actions', () => {
     expect(lastLine('[main 1a2b3c4] fix thing\n Date: Thu Nov 26 10:00 2026\n 1 file changed, 2 insertions(+)')).toBe('1 file changed, 2 insertions(+)')
   })
 })
+
+describe('merge request button', () => {
+  it('is not offered after pushing a long-lived shared branch', () => {
+    const push = (branch: string) =>
+      `remote: To create a merge request for ${branch}, visit:\nremote:   https://gitlab.example/g/app/-/merge_requests/new?merge_request%5Bsource_branch%5D=${encodeURIComponent(branch)}`
+    for (const b of ['production', 'staging', 'demo', 'main', 'master', 'develop', 'release/1.2']) expect(reviewLink(push(b))).toBeNull()
+    expect(reviewLink(push('Feature/WlsportSanitizeVHtml'))?.label).toBe('Create merge request')
+    expect(reviewLink('remote:      https://github.example/org/app/pull/new/main')).toBeNull()
+    expect(reviewLink('remote:      https://github.example/org/app/pull/new/feature/x')?.label).toBe('Create pull request')
+  })
+})

@@ -5,10 +5,10 @@ import { File as FileIcon } from '@/lib/icons'
 defineProps<{ status: FileStatus }>()
 
 const styles: Record<FileStatus, string> = {
-  M: 'bg-warning/15 text-warning',
+  M: 'bg-accent/15 text-accent',
   A: 'bg-success/15 text-success',
   D: 'bg-danger/15 text-danger',
-  R: 'bg-accent/15 text-accent',
+  R: 'bg-info/15 text-info',
   '?': 'bg-success/15 text-success',
   U: 'bg-danger/25 text-danger',
   '=': 'text-faint',
