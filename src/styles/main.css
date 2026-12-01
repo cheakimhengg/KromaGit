@@ -791,3 +791,7 @@ mark.kg-find { background: color-mix(in srgb, var(--gw-warning) 40%, transparent
 /* ⌘A in a diff: one whole side shown as selected */
 .kg-all .cursor-text,
 .kg-all-unified .cursor-text { background-color: color-mix(in srgb, var(--gw-accent) 30%, transparent) !important; }
+
+/* dragging a branch onto another to merge or rebase */
+body.kg-dragging-ref, body.kg-dragging-ref * { cursor: grabbing !important; user-select: none !important; }
+.kg-drop-target { outline: 2px solid var(--gw-accent); outline-offset: -2px; background-color: color-mix(in srgb, var(--gw-accent) 16%, transparent) !important; border-radius: 6px; }

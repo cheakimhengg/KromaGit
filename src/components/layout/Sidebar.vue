@@ -159,6 +159,7 @@ function collapseAllSections() {
         <RefTree
           :nodes="branchTree"
           :force-open="filtering"
+          :drag-ref="(b: Branch) => ({ kind: 'local', name: b.name })"
           @select="(b: Branch) => !b.current && git.checkout(b.name)"
           @menu="(e: MouseEvent, b: Branch) => branchMenu(e, b)"
         >
@@ -182,6 +183,7 @@ function collapseAllSections() {
             :nodes="r.tree"
             :base-depth="1"
             :force-open="filtering"
+            :drag-ref="(n: string) => ({ kind: 'remote', name: `${r.remote.name}/${n}` })"
             @select="(n: string) => git.checkoutRemote(`${r.remote.name}/${n}`, r.remote.name)"
             @menu="(e: MouseEvent, n: string) => remoteMenu(e, r.remote.name, n)"
           >

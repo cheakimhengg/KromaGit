@@ -34,6 +34,11 @@ import { useCommands } from '@/commands/registry'
 import { isEditable, matchCombo } from '@/lib/shortcuts'
 import { setAvatarContext } from '@/lib/avatars'
 import { watchWindowChrome } from '@/lib/window-chrome'
+import { onRefDrop, refDrag } from '@/lib/ref-drag'
+import { refDropMenu } from '@/actions/git'
+import { GitBranch, Cloud } from '@/lib/icons'
+
+onRefDrop((source, target, e) => refDropMenu(source, target, e))
 
 const repos = useReposStore()
 const ui = useUiStore()
@@ -251,6 +256,15 @@ onBeforeUnmount(() => {
     </template>
     <WelcomeScreen v-else />
     <StatusBar />
+    <div
+      v-if="refDrag.ref"
+      class="pointer-events-none fixed z-[60] flex items-center gap-1.5 rounded-full border border-accent/60 bg-surface-2/95 px-2.5 py-1 text-[12px] text-fg shadow-xl shadow-black/40"
+      :style="{ left: `${refDrag.x + 14}px`, top: `${refDrag.y + 10}px` }"
+    >
+      <component :is="refDrag.ref.kind === 'remote' ? Cloud : GitBranch" :size="13" class="text-accent" />
+      <span class="font-medium">{{ refDrag.ref.name }}</span>
+      <template v-if="refDrag.target"><span class="text-faint">→</span><span class="font-medium text-accent">{{ refDrag.target.name }}</span></template>
+    </div>
     <ContextMenu />
     <Tooltip />
     <Toaster />

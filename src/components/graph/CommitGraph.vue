@@ -10,6 +10,7 @@ import { useReposStore } from '@/stores/repos'
 import { useUiStore, type MenuItem } from '@/stores/ui'
 import { ROW_HEIGHT, graphWidth, laneColor, laneSpacing, laneX } from '@/lib/lanes'
 import { compactTime, fullDate } from '@/lib/format'
+import { refAttrs, startRefDrag, type DragRef } from '@/lib/ref-drag'
 import type { Commit, RefLabel } from '@/types/git'
 import * as git from '@/actions/git'
 
@@ -399,6 +400,17 @@ function multiMenu(e: MouseEvent) {
   ])
 }
 
+/** Branch pills can be dragged onto another branch to merge or rebase (like GitKraken). */
+const draggable = (r: RefLabel): DragRef | null => (r.kind === 'local' || r.kind === 'remote' ? { kind: r.kind, name: r.name } : null)
+const pillDrag = (r: RefLabel) => {
+  const d = draggable(r)
+  return d ? refAttrs(d) : {}
+}
+function onPillDown(e: PointerEvent, r: RefLabel) {
+  const d = draggable(r)
+  if (d) startRefDrag(e, d)
+}
+
 function commitMenu(e: MouseEvent, c: Commit) {
   if (picked.value.size > 1 && picked.value.has(c.hash)) return multiMenu(e)
   if (picked.value.size) picked.value = new Set()
@@ -569,7 +581,7 @@ function rowIndex(virtualIndex: number) {
           >
             <span v-if="show.refs" class="flex min-w-0 items-center gap-1 overflow-hidden pl-3">
               <template v-for="(r, i) in displayRefs(c)" :key="r.ref.name">
-                <RefPill v-if="i < 1" class="min-w-0 shrink cursor-pointer" :label="r.label" :title="r.ref.kind === 'stash' ? r.label : r.ref.name" @dblclick.stop="checkoutRef(r.ref)" @contextmenu.stop.prevent="refMenu($event, r.ref, r.label)" :ref-label="r.ref" :has-remote="r.hasRemote" :color="laneColor(layout!.rows[rowIndex(v.index)].color)" />
+                <RefPill v-if="i < 1" class="min-w-0 shrink cursor-pointer" :label="r.label" v-bind="pillDrag(r.ref)" @pointerdown="onPillDown($event, r.ref)" @dblclick.stop="checkoutRef(r.ref)" @contextmenu.stop.prevent="refMenu($event, r.ref, r.label)" :ref-label="r.ref" :has-remote="r.hasRemote" :color="laneColor(layout!.rows[rowIndex(v.index)].color)" />
               </template>
               <span v-if="displayRefs(c).length > 1" class="shrink-0 rounded-full bg-surface-3 px-1.5 text-[11px] leading-[18px] text-muted" :title="displayRefs(c).slice(1).map((r) => r.label).join(', ')">
                 +{{ displayRefs(c).length - 1 }}
@@ -598,6 +610,7 @@ function rowIndex(virtualIndex: number) {
               <template v-if="!show.refs">
                 <RefPill
                   v-for="r in displayRefs(c).slice(0, 2)" :key="r.ref.name" class="shrink-0" :label="r.label"
+                  v-bind="pillDrag(r.ref)" @pointerdown="onPillDown($event, r.ref)"
                   @contextmenu.stop.prevent="refMenu($event, r.ref, r.label)"
                   :ref-label="r.ref" :has-remote="r.hasRemote" :color="laneColor(layout!.rows[rowIndex(v.index)].color)"
                 />

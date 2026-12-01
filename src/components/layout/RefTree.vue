@@ -2,8 +2,9 @@
 import { computed, ref } from 'vue'
 import { ChevronRight, Folder, FolderOpen } from '@/lib/icons'
 import type { RefTreeNode } from '@/lib/ref-tree'
+import { refAttrs, startRefDrag, type DragRef } from '@/lib/ref-drag'
 
-const props = withDefaults(defineProps<{ nodes: RefTreeNode<T>[]; baseDepth?: number; forceOpen?: boolean }>(), { baseDepth: 0 })
+const props = withDefaults(defineProps<{ nodes: RefTreeNode<T>[]; baseDepth?: number; forceOpen?: boolean; dragRef?: (item: T) => DragRef }>(), { baseDepth: 0 })
 const emit = defineEmits<{ select: [item: T]; menu: [event: MouseEvent, item: T] }>()
 defineSlots<{ leaf(props: { item: T; label: string }): unknown }>()
 
@@ -56,6 +57,8 @@ function toggle(path: string) {
       v-else
       class="flex h-7 cursor-pointer items-center gap-1.5 rounded pr-2 text-[13px] hover:bg-hover"
       :style="{ paddingLeft: `${row.depth * 12 + 20}px` }"
+      v-bind="dragRef ? refAttrs(dragRef(row.node.item)) : {}"
+      @pointerdown="dragRef && startRefDrag($event, dragRef(row.node.item))"
       @dblclick="emit('select', row.node.item)"
       @contextmenu="emit('menu', $event, row.node.item)"
     >

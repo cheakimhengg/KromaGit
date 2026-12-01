@@ -4,7 +4,9 @@
  */
 import { useOpsStore, type UndoPlan } from '@/stores/ops'
 import { useReposStore } from '@/stores/repos'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, type MenuItem } from '@/stores/ui'
+import type { DragRef } from '@/lib/ref-drag'
+import { ArrowUp, GitMerge, GitPullRequestArrow } from '@/lib/icons'
 import { gitApi, errorMessage } from '@/api/git'
 import type { DiffTarget, FileChange, GitAction, HeadState, HunkSelection, OpOutcome, PullMode, ResetMode, Worktree } from '@/types/git'
 
@@ -522,6 +524,42 @@ export async function merge(target: string) {
   if (blockedByOperation('merge')) return
   const current = snapshot()?.currentBranch ?? 'HEAD'
   return ops().run(`Merge ${target} into ${current}`, { type: 'merge', target, mode: 'noFf' }, { undo: moveHeadUndo, onError: conflictHandler })
+}
+
+/** Checks out `target`, then merges `source` into it. */
+export async function mergeInto(source: string, target: string) {
+  if (snapshot()?.currentBranch !== target) {
+    await checkout(target)
+    if (snapshot()?.currentBranch !== target) return
+  }
+  return merge(source)
+}
+
+/** The menu shown after dragging one branch onto another (sidebar or graph). */
+export function refDropMenu(source: DragRef, target: DragRef, e: MouseEvent) {
+  const current = snapshot()?.currentBranch ?? null
+  const items: MenuItem[] = [{ heading: true, mono: true, label: `${source.name} → ${target.name}` }]
+  if (target.kind === 'local' && target.name === current) {
+    items.push(
+      { label: `Merge ${source.name} into ${target.name}`, icon: GitMerge, action: () => merge(source.name) },
+      { label: `Rebase ${target.name} onto ${source.name}…`, icon: GitPullRequestArrow, action: () => rebase(source.name) },
+      { label: `Fast-forward ${target.name} to ${source.name}`, icon: ArrowUp, action: () => fastForward(source.name) },
+    )
+  } else if (target.kind === 'local') {
+    items.push({ label: `Merge ${source.name} into ${target.name}`, icon: GitMerge, action: () => mergeInto(source.name, target.name) })
+    if (source.kind === 'local' && source.name === current) {
+      items.push({ label: `Rebase ${source.name} onto ${target.name}…`, icon: GitPullRequestArrow, action: () => rebase(target.name) })
+    }
+  } else if (source.kind === 'local' && source.name === current) {
+    items.push(
+      { label: `Merge ${target.name} into ${source.name}`, icon: GitMerge, action: () => merge(target.name) },
+      { label: `Rebase ${source.name} onto ${target.name}…`, icon: GitPullRequestArrow, action: () => rebase(target.name) },
+    )
+  } else {
+    ui().toast({ kind: 'info', title: 'Drop it on a local branch', detail: `To merge into ${target.name}, drop on its local branch.` }, 4000)
+    return
+  }
+  ui().openMenu(e, items)
 }
 
 /** Moves the current branch forward to `target` without a merge commit; refuses if the branches have split. */
