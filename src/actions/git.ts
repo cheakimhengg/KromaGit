@@ -511,10 +511,25 @@ export async function push(opts: { force?: boolean; setUpstream?: boolean } = {}
         return true
       }
       if (!/\[rejected\]|non-fast-forward|fetch first/i.test(msg)) return false
-      ui().toast({ kind: 'error', title: 'Push rejected', detail: 'The remote has commits you do not have. Pull first, or force push if you meant to rewrite history.' }, 9000)
+      void pushRejected(branch, snap?.head.upstream ?? `${remote}/${branch}`)
       return true
     },
   })
+}
+
+async function pushRejected(branch: string, upstream: string) {
+  const r = await ui().openDialog({
+    title: 'Push rejected',
+    message: `${upstream} has commits you don't have yet. Pull them in, then push.`,
+    confirmLabel: 'Pull and push',
+    altLabel: 'Force push…',
+    altDanger: true,
+  })
+  if (!r) return
+  if (r.alt) return push({ force: true })
+  if (snapshot()?.head.branch !== branch) return
+  const pulled = await pull('merge')
+  if (pulled && snapshot()?.head.branch === branch) return push()
 }
 
 // ---------- history ----------

@@ -60,6 +60,8 @@ export interface DialogOptions {
   checkboxes?: DialogCheckbox[]
   confirmLabel?: string
   danger?: boolean
+  altLabel?: string
+  altDanger?: boolean
   /** large monospace preview, e.g. exactly what will be sent to an AI provider */
   preview?: string
   wide?: boolean
@@ -68,6 +70,7 @@ export interface DialogOptions {
 export interface DialogResult {
   values: Record<string, string>
   checks: Record<string, boolean>
+  alt?: boolean
 }
 
 interface OpenDialog extends DialogOptions {

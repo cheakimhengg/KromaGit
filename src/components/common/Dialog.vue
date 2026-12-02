@@ -127,6 +127,13 @@ function setFirst(el: unknown, index: number) {
         </div>
 
         <div class="mt-5 flex justify-end gap-2 border-t border-line px-5 py-3">
+          <button
+            v-if="ui.dialog.altLabel"
+            type="button"
+            class="mr-auto h-9 rounded-md border px-3 text-[13px] hover:bg-hover"
+            :class="ui.dialog.altDanger ? 'border-danger/50 text-danger' : 'border-line-strong text-fg'"
+            @click="ui.closeDialog({ values: { ...values }, checks: { ...checks }, alt: true })"
+          >{{ ui.dialog.altLabel }}</button>
           <button type="button" class="h-9 rounded-md border border-line-strong px-3 text-[13px] text-fg hover:bg-hover" @click="ui.closeDialog(null)">Cancel</button>
           <button
             ref="confirmBtn"

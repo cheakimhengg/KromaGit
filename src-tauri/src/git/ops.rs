@@ -215,6 +215,23 @@ fn switch_to(git: &Git, branch: &str) -> AppResult<()> {
     }
 }
 
+/// Fetches the upstream, then merges it, so a merge commit reads "Merge remote-tracking branch 'origin/x' into x" instead of naming the remote URL.
+fn pull_merge(git: &Git) -> AppResult<Out> {
+    let branch = git.run_string(&["symbolic-ref", "--short", "HEAD"])?.trim().to_string();
+    let remote = git.run_string(&["config", &format!("branch.{branch}.remote")])?.trim().to_string();
+    let mut out = network(git, &["fetch", "--prune", "--recurse-submodules=no", &remote])?;
+    let upstream = git.run_string(&["rev-parse", "--abbrev-ref", "@{upstream}"])?.trim().to_string();
+    let message = format!("Merge remote-tracking branch '{upstream}' into {branch}");
+    let merged = text(git.run(&["merge", "--no-edit", "--autostash", "-m", &message, "@{upstream}"])?);
+    if !merged.is_empty() {
+        if !out.text.is_empty() {
+            out.text.push('\n');
+        }
+        out.text.push_str(&merged);
+    }
+    Ok(out)
+}
+
 fn network(git: &Git, args: &[&str]) -> AppResult<Out> {
     let out = git.exec(args, &RunOptions { timeout: Some(NETWORK_TIMEOUT), ..Default::default() })?;
     let mut t = text(out.stderr);
@@ -623,7 +640,7 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             let flag = match mode.as_str() {
                 "rebase" => "--rebase",
                 "ffOnly" => "--ff-only",
-                _ => "--no-rebase",
+                _ => return pull_merge(git),
             };
             // --autostash: uncommitted changes are stashed, the pull runs, then they are put back
             network(git, &["pull", "--prune", "--recurse-submodules=no", "--no-edit", "--autostash", flag])?

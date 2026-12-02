@@ -247,6 +247,34 @@ fn fetch_pull_push_against_local_remote() {
 }
 
 #[test]
+fn pull_merge_names_branches_not_the_remote_url() {
+    let tmp = repo();
+    let d = tmp.path();
+    let remote = tempfile::tempdir().unwrap();
+    sh(remote.path(), &["-c", "init.defaultBranch=main", "init", "-q", "--bare"]);
+    sh(d, &["remote", "add", "origin", remote.path().to_str().unwrap()]);
+    sh(d, &["push", "-qu", "origin", "main"]);
+
+    let clone = tempfile::tempdir().unwrap();
+    sh(clone.path(), &["clone", "-q", remote.path().to_str().unwrap(), "."]);
+    write(clone.path(), "g.txt", "theirs\n");
+    sh(clone.path(), &["add", "-A"]);
+    sh(clone.path(), &["commit", "-qm", "theirs"]);
+    sh(clone.path(), &["push", "-q"]);
+
+    write(d, "h.txt", "mine\n");
+    sh(d, &["add", "-A"]);
+    sh(d, &["commit", "-qm", "mine"]);
+    write(d, "f.txt", "dirty\n");
+
+    act(d, serde_json::json!({ "type": "pull", "mode": "merge" }));
+    assert_eq!(sh(d, &["log", "-1", "--format=%s"]), "Merge remote-tracking branch 'origin/main' into main");
+    assert_eq!(read(d, "g.txt"), "theirs\n");
+    assert_eq!(read(d, "f.txt"), "dirty\n");
+    assert_eq!(st(d).head.behind, 0);
+}
+
+#[test]
 fn first_commit_can_be_undone_in_an_unborn_repo() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
