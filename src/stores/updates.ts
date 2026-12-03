@@ -10,7 +10,7 @@ const AUTO_KEY = 'kromagit.updates.autoCheck'
 const SEEN_KEY = 'kromagit.updates.lastSeenVersion'
 const RELEASES = 'https://api.github.com/repos/cheakimhengg/KromaGit/releases'
 const LAST_KEY = 'kromagit.updates.lastCheck'
-const DAY = 24 * 60 * 60 * 1000
+const RECHECK = 4 * 60 * 60 * 1000
 
 /** Only the "What's new" part of the release notes, as plain bullet lines (install help is for the website, not the app). */
 export function whatsNew(body: string | null | undefined): string[] {
@@ -166,9 +166,13 @@ export const useUpdatesStore = defineStore('updates', () => {
 
   function checkOnLaunch() {
     if (inTauri) announceUpdate()
-    if (!inTauri || !autoCheck.value) return
-    if (lastChecked.value && Date.now() - lastChecked.value < DAY) return
-    setTimeout(() => void check({ silent: true }), 8000)
+    if (!inTauri) return
+    setTimeout(() => {
+      if (autoCheck.value) void check({ silent: true })
+    }, 8000)
+    setInterval(() => {
+      if (autoCheck.value && status.value !== 'available') void check({ silent: true })
+    }, RECHECK)
   }
 
   return { current, status, latest, progress, error, lastChecked, autoCheck, check, checkOrInstall, install, checkOnLaunch, showWhatsNew, whatsNewOpen, whatsNewVersion, whatsNewItems, whatsNewStatus }

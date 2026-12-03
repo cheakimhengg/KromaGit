@@ -337,7 +337,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowEscape, true
               <label class="flex cursor-pointer items-center justify-between gap-4">
                 <span>
                   <span class="card-title block">Check automatically</span>
-                  <span class="card-desc block">Look for a new version once a day when KromaGit opens. You're always asked before anything is installed.</span>
+                  <span class="card-desc block">Look for a new version every time KromaGit opens, and every few hours while it's open. You're always asked before anything is installed.</span>
                 </span>
                 <input v-model="updates.autoCheck" type="checkbox" class="toggle" />
               </label>
