@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "kromagit"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "keyring",
  "notify-debouncer-mini",
