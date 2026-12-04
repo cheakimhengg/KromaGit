@@ -646,7 +646,7 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             network(git, &["pull", "--prune", "--recurse-submodules=no", "--no-edit", "--autostash", flag])?
         }
         Push { remote, branch, set_upstream, force } => {
-            let mut args = vec!["push"];
+            let mut args = vec!["push", "--recurse-submodules=on-demand"];
             if *force {
                 args.push("--force-with-lease");
             }

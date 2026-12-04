@@ -247,6 +247,38 @@ fn fetch_pull_push_against_local_remote() {
 }
 
 #[test]
+fn push_also_pushes_submodule_commits_the_remote_is_missing() {
+    let tmp = repo();
+    let d = tmp.path();
+    let sub_remote = tempfile::tempdir().unwrap();
+    sh(sub_remote.path(), &["-c", "init.defaultBranch=main", "init", "-q", "--bare"]);
+    let seed = tempfile::tempdir().unwrap();
+    sh(seed.path(), &["clone", "-q", sub_remote.path().to_str().unwrap(), "."]);
+    write(seed.path(), "s.txt", "1\n");
+    sh(seed.path(), &["add", "-A"]);
+    sh(seed.path(), &["commit", "-qm", "sub one"]);
+    sh(seed.path(), &["push", "-q", "origin", "HEAD:main"]);
+
+    let remote = tempfile::tempdir().unwrap();
+    sh(remote.path(), &["-c", "init.defaultBranch=main", "init", "-q", "--bare"]);
+    sh(d, &["remote", "add", "origin", remote.path().to_str().unwrap()]);
+    sh(d, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_remote.path().to_str().unwrap(), "sub"]);
+    sh(d, &["commit", "-qm", "add sub"]);
+    sh(d, &["push", "-qu", "origin", "main"]);
+    sh(d, &["config", "push.recurseSubmodules", "check"]);
+
+    let sub = d.join("sub");
+    write(&sub, "s.txt", "2\n");
+    sh(&sub, &["commit", "-qam", "sub two"]);
+    let sub_head = sh(&sub, &["rev-parse", "HEAD"]);
+    sh(d, &["commit", "-qam", "bump sub"]);
+
+    act(d, serde_json::json!({ "type": "push", "remote": null, "branch": null, "setUpstream": false, "force": false }));
+    assert_eq!(sh(sub_remote.path(), &["rev-parse", "main"]), sub_head);
+    assert_eq!(sh(remote.path(), &["rev-parse", "main"]), sh(d, &["rev-parse", "HEAD"]));
+}
+
+#[test]
 fn pull_merge_names_branches_not_the_remote_url() {
     let tmp = repo();
     let d = tmp.path();
