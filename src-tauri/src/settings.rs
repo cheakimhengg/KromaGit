@@ -93,11 +93,13 @@ pub struct GeneralSettings {
     pub editor_app: String,
     /// fetch author pictures from GitHub / Gravatar (initials otherwise)
     pub show_avatars: bool,
+    /// after a push, show the merge/pull request link the server printed
+    pub review_link: bool,
 }
 
 impl Default for GeneralSettings {
     fn default() -> Self {
-        Self { terminal_app: String::new(), editor_app: String::new(), show_avatars: true }
+        Self { terminal_app: String::new(), editor_app: String::new(), show_avatars: true, review_link: false }
     }
 }
 
@@ -147,6 +149,7 @@ mod tests {
         assert_eq!(s.ai.models["anthropic"], "claude-opus-5-5");
         assert_eq!(s.cleanup.stale_days, 90);
         assert!(s.general.show_avatars, "profile pictures are on by default");
+        assert!(!s.general.review_link, "no merge request button unless asked for");
 
         let mut changed = s.clone();
         changed.ai.provider = "ollama".into();

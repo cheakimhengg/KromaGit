@@ -28,7 +28,7 @@ export type AccentId = 'theme' | 'blue' | 'violet' | 'teal' | 'pink' | 'amber' |
 
 export interface Settings {
   appearance: { theme: ThemePref; zoom: number; accent: AccentId }
-  general: { terminalApp: string; editorApp: string; showAvatars: boolean }
+  general: { terminalApp: string; editorApp: string; showAvatars: boolean; reviewLink: boolean }
   ai: AiSettings
   /** keyed by repository root */
   repos: Record<string, { commitTemplate: string }>

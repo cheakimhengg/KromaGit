@@ -298,6 +298,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowEscape, true
               <input v-model="draft.general.editorApp" class="gw-input mt-3 h-9 font-mono" :placeholder="isMacOS ? 'VS Code / Cursor if installed — e.g. Zed, Sublime Text' : 'code (default) — e.g. zed {path}'" spellcheck="false" />
             </div>
             <p class="text-[12px] text-faint">{{ isMacOS ? 'An application name, or a full command line.' : 'A command line;' }} <code>{path}</code> is replaced by the repository folder (appended if omitted).</p>
+            <div class="card">
+              <label class="flex cursor-pointer items-center justify-between gap-4">
+                <span>
+                  <span class="card-title block">Offer to create a merge request after pushing</span>
+                  <span class="card-desc block">Shows a “Create merge request” button when GitLab or GitHub suggests one. Never for main, staging, demo or production.</span>
+                </span>
+                <input v-model="draft.general.reviewLink" type="checkbox" class="toggle" />
+              </label>
+            </div>
           </template>
 
           <template v-else-if="tab === 'updates'">

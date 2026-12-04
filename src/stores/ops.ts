@@ -4,6 +4,7 @@ import { errorMessage, gitApi } from '@/api/git'
 import type { GitAction, OpOutcome } from '@/types/git'
 import { useReposStore } from './repos'
 import { useUiStore } from './ui'
+import { useSettingsStore } from './settings'
 
 export interface UndoEntry {
   label: string
@@ -81,7 +82,7 @@ export const useOpsStore = defineStore('ops', () => {
       }
       stack.redo = []
       const restoreIssue = /conflict with the new code|could not be put back/.test(outcome.output)
-      const review = reviewLink(outcome.output)
+      const review = useSettingsStore().settings.general.reviewLink ? reviewLink(outcome.output) : null
       const reviewAction = review && { label: review.label, run: () => void gitApi.openUrl(review.url).catch(() => {}) }
       if (restoreIssue) {
         ui.toast({ kind: 'info', title: `${opts.success ?? label}, but your changes need attention`, detail: lastLine(outcome.output) }, 10000)

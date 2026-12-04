@@ -22,7 +22,7 @@ export interface AiApi {
 export function defaultSettings(): Settings {
   return {
     appearance: { theme: 'dark', zoom: 100, accent: 'theme' },
-    general: { terminalApp: '', editorApp: '', showAvatars: true },
+    general: { terminalApp: '', editorApp: '', showAvatars: true, reviewLink: false },
     ai: {
       provider: 'none',
       models: { ollama: '', anthropic: 'claude-opus-5-5', openai: 'gpt-4.1-mini', gemini: 'gemini-2.5-flash' },
