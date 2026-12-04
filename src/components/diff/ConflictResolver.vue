@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { ArrowDown, ArrowUp, Check, GitMerge, Loader2, Pencil, RotateCcw, X } from '@/lib/icons'
+import { ArrowDown, ArrowUp, Check, GitMerge, Loader2, Pencil, RotateCcw, Trash2, X } from '@/lib/icons'
 import { useUiStore } from '@/stores/ui'
 import { useReposStore } from '@/stores/repos'
 import { errorMessage, gitApi } from '@/api/git'
@@ -25,6 +25,8 @@ const choices = ref<Choice[]>([])
 const manual = ref<string | null>(null)
 const editing = ref(false)
 const current = ref(0)
+const missing = ref<'ours' | 'theirs' | 'both' | null>(null)
+const kept = ref('')
 
 const blocks = computed(() => parsed.value?.segments.filter((s) => s.kind === 'conflict') ?? [])
 const resolvedCount = computed(() => choices.value.filter((c) => c.ours || c.theirs).length)
@@ -38,6 +40,8 @@ async function load() {
     const f = await gitApi.readConflict(repo.value, path.value)
     parsed.value = parseConflicts(f.text)
     labels.value = { ours: f.ours, theirs: f.theirs }
+    missing.value = f.missing ?? null
+    kept.value = f.text
     choices.value = blocks.value.map(() => ({ ours: false, theirs: false }))
     manual.value = null
     editing.value = false
@@ -166,6 +170,29 @@ async function finish() {
   }
 }
 
+const deletedNote = computed(() => {
+  const { ours, theirs } = labels.value
+  if (missing.value === 'ours') return `${theirs} changed this file, but it isn't on ${ours} (deleted there, or never added).`
+  if (missing.value === 'theirs') return `${theirs} deleted this file, but it was changed on ${ours}.`
+  return 'Both sides removed or renamed this file.'
+})
+
+async function settleDeleted(keep: boolean) {
+  saving.value = true
+  const name = path.value.split('/').pop()
+  try {
+    await gitApi.resolveDeleted(repo.value, path.value, keep)
+    ui.toast({ kind: 'success', title: keep ? `Kept ${name}` : `Deleted ${name}`, detail: 'Continue when every file is resolved.' })
+    ui.conflictPath = null
+  } catch (e) {
+    ui.toast({ kind: 'error', title: "Couldn't resolve the file", detail: errorMessage(e) })
+  } finally {
+    saving.value = false
+    const tab = repos.activeTab
+    if (tab) await repos.refresh(tab.id, 'all')
+  }
+}
+
 function close() {
   ui.conflictPath = null
 }
@@ -195,6 +222,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
       </div>
       <div class="flex-1" />
       <button
+        v-if="!missing"
         type="button" :disabled="!canFinish"
         class="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-accent px-3 text-[13px] font-semibold text-on-accent hover:brightness-110 disabled:opacity-40"
         :title="canFinish ? 'Save the result and stage the file' : 'Pick a side for every conflict (or remove the markers by hand) first'"
@@ -207,6 +235,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
     <div v-if="loading" class="flex flex-1 items-center justify-center gap-2 text-[13px] text-muted"><Loader2 :size="16" class="animate-spin" />Reading the file…</div>
     <div v-else-if="error" class="m-6 rounded-md border border-danger/30 bg-danger/10 p-3 text-[13px] text-danger select-text">{{ error }}</div>
+    <div v-else-if="missing" class="flex min-h-0 flex-1 flex-col items-center gap-4 overflow-hidden px-6 pt-[12vh] text-[13px]">
+      <div class="text-[15px] font-semibold text-fg">{{ missing === 'both' ? 'Removed on both sides' : missing === 'ours' ? `Not on ${labels.ours}` : `Deleted by ${labels.theirs}` }}</div>
+      <div class="text-muted">{{ deletedNote }}</div>
+      <div class="flex gap-2">
+        <button v-if="missing !== 'both'" type="button" :disabled="saving" class="flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 font-semibold text-on-accent hover:brightness-110 disabled:opacity-40" @click="settleDeleted(true)"><Check :size="15" />Keep the file</button>
+        <button type="button" :disabled="saving" class="flex h-9 items-center gap-1.5 rounded-md border border-danger/50 px-3 text-danger hover:bg-hover disabled:opacity-40" @click="settleDeleted(false)"><Trash2 :size="15" />Delete it</button>
+      </div>
+      <pre v-if="kept && missing !== 'both'" class="mt-2 max-h-[50vh] w-full max-w-4xl min-h-0 overflow-auto rounded-md border border-line bg-surface-2 p-3 font-mono text-[12px] text-fg select-text">{{ kept }}</pre>
+    </div>
     <div v-else-if="!blocks.length" class="flex flex-1 flex-col items-center justify-center gap-2 text-[13px] text-muted">
       No conflict markers left in this file.
       <button type="button" class="rounded-md border border-line-strong px-3 py-1.5 text-fg hover:bg-hover" @click="finish">Stage it as resolved</button>

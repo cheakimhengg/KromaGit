@@ -348,10 +348,43 @@ fn reads_and_writes_a_conflicted_file_safely() {
     assert_eq!(c.ours, "main");
     assert_eq!(c.theirs, "other");
     assert!(c.text.contains("<<<<<<< HEAD"));
+    assert!(c.missing.is_none());
     git::conflict::write(&g, "f.txt", "a\nX\nY\nc\n").unwrap();
     assert_eq!(std::fs::read_to_string(d.join("f.txt")).unwrap(), "a\nX\nY\nc\n");
     assert!(git::conflict::read(&g, "../outside.txt").is_err());
     assert!(git::conflict::write(&g, "/etc/hosts", "x").is_err());
+}
+
+#[test]
+fn cherry_pick_onto_a_branch_that_deleted_the_file_can_keep_or_delete_it() {
+    for keep in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        sh(d, &["-c", "init.defaultBranch=main", "init", "-q"]);
+        write(d, "keep.txt", "k\n");
+        write(d, "t.cs", "a\n");
+        sh(d, &["add", "-A"]);
+        sh(d, &["commit", "-qm", "base"]);
+        sh(d, &["checkout", "-qb", "feature"]);
+        write(d, "t.cs", "a\nb\n");
+        sh(d, &["commit", "-qam", "change t"]);
+        let pick = sh_out(d, &["rev-parse", "HEAD"]);
+        sh(d, &["checkout", "-q", "main"]);
+        sh(d, &["rm", "-q", "t.cs"]);
+        sh(d, &["commit", "-qm", "drop t"]);
+        let _ = std::process::Command::new("git").args(["cherry-pick", &pick]).current_dir(d).output();
+
+        let g = Git::new(d);
+        let c = git::conflict::read(&g, "t.cs").unwrap();
+        assert_eq!(c.missing.as_deref(), Some("ours"));
+        assert_eq!(c.ours, "main");
+        assert_eq!(c.theirs, sh_out(d, &["rev-parse", "--short", &pick]));
+        assert_eq!(c.text, "a\nb\n");
+
+        git::conflict::resolve_deleted(&g, "t.cs", keep).unwrap();
+        assert_eq!(sh_out(d, &["ls-files", "-u"]), "");
+        assert_eq!(d.join("t.cs").exists(), keep);
+    }
 }
 
 #[test]

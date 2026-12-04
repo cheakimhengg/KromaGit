@@ -18,6 +18,7 @@ export interface GitApi {
   listTree(repo: string, commit: string): Promise<string[]>
   readConflict(repo: string, path: string): Promise<ConflictFile>
   writeResolved(repo: string, path: string, text: string): Promise<void>
+  resolveDeleted(repo: string, path: string, keep: boolean): Promise<void>
   mergeMessage(repo: string): Promise<string | null>
   runAction(repo: string, action: GitAction): Promise<OpOutcome>
   openInTerminal(path: string): Promise<void>
@@ -93,6 +94,7 @@ const tauriApi: GitApi = {
   listTree: (repo, commit) => invoke<string[]>('list_tree', { repo, commit }),
   readConflict: (repo, path) => invoke<ConflictFile>('read_conflict', { repo, path }),
   writeResolved: (repo, path, text) => invoke<void>('write_resolved', { repo, path, text }),
+  resolveDeleted: (repo, path, keep) => invoke<void>('resolve_deleted', { repo, path, keep }),
   mergeMessage: (repo) => invoke<string | null>('merge_message', { repo }),
   runAction: (repo, action) => invoke<OpOutcome>('git_action', { repo, action }),
   openInTerminal: (path) => invoke<void>('open_in_terminal', { path }),

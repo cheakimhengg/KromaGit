@@ -41,6 +41,7 @@ pub fn run() {
             commands::list_tree,
             commands::read_conflict,
             commands::write_resolved,
+            commands::resolve_deleted,
             commands::merge_message,
             commands::terminal_open,
             commands::watch_repo,

@@ -78,6 +78,7 @@ export interface ConflictFile {
   text: string
   ours: string
   theirs: string
+  missing?: 'ours' | 'theirs' | 'both'
 }
 
 export interface FileChange {

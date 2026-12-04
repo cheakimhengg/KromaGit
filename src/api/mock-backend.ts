@@ -66,6 +66,7 @@ export const mockApi: GitApi = {
   getFileDiff: (_path, target) => delay({ ...mockDiff(target.path), path: target.path }),
   mergeMessage: () => delay("Merge branch 'demo' into staging"),
   readConflict: (_repo, path) => {
+    if (path.includes('deleted')) return delay({ text: 'export const lookup = (id: string) => id.trim()\n', ours: 'demo', theirs: '2289e05', missing: 'ours' as const })
     const body = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `  line ${i + 1} of ${path}${tag}`)
     const text = [
       ...body(40, ''),
@@ -77,6 +78,7 @@ export const mockApi: GitApi = {
     return delay({ text, ours: 'staging', theirs: 'demo' })
   },
   writeResolved: () => delay(undefined),
+  resolveDeleted: () => delay(undefined),
   getFileImage: (_path, target) => delay(mockImage(target.path)),
   fileHistory: (path, file) => {
     const all = repo(path).commits
