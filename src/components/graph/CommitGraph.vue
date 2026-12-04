@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import {
-  ArrowUpFromLine, GitPullRequestArrow, Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, Cherry, Copy, GitMerge, SlidersHorizontal, GitBranchPlus, Loader2, Pencil, RotateCcw, Search, Tag, Trash2, Undo, User, X,
+  ArrowUpFromLine, GitPullRequestArrow, Archive, Cloud, Monitor, ArchiveRestore, ArrowDown, ArrowUp, Check, Cherry, Copy, GitMerge, SlidersHorizontal, GitBranchPlus, Loader2, Pencil, RotateCcw, Search, Tag, Trash2, Undo, User, X,
 } from '@/lib/icons'
 import GraphCell from './GraphCell.vue'
 import RefPill from './RefPill.vue'
@@ -267,11 +267,28 @@ function checkoutRef(r: RefLabel) {
   }
 }
 function refMenu(e: MouseEvent, r: RefLabel, _label?: string) {
-  const owner = commits.value.find((x) => x.refs.includes(r))
   if (r.kind === 'stash') {
+    const owner = commits.value.find((x) => x.refs.includes(r))
     if (owner) stashMenu(e, owner)
     return
   }
+  ui.openMenu(e, refItems(r))
+}
+
+/** The branches folded into "+N": one branch opens its own menu, several open a list with a submenu each. */
+function moreRefsMenu(e: MouseEvent, c: Commit) {
+  const hidden = displayRefs(c).slice(1).filter((x) => x.ref.kind !== 'stash')
+  if (!hidden.length) return
+  if (hidden.length === 1) return ui.openMenu(e, refItems(hidden[0].ref))
+  ui.openMenu(e, hidden.map((x) => ({
+    label: x.label,
+    icon: x.ref.kind === 'local' ? Monitor : x.ref.kind === 'remote' ? Cloud : Tag,
+    children: refItems(x.ref).filter((i) => !i.heading),
+  })))
+}
+
+function refItems(r: RefLabel): MenuItem[] {
+  const owner = commits.value.find((x) => x.refs.includes(r))
   const current = snapshot.value?.currentBranch ?? 'HEAD'
   const items: MenuItem[] = [{ heading: true, mono: true, label: r.name }]
   const copy: MenuItem = { label: 'Copy name', icon: Copy, action: () => git.copyText(r.name, 'Copied name') }
@@ -329,7 +346,7 @@ function refMenu(e: MouseEvent, r: RefLabel, _label?: string) {
   } else {
     items.push(copy)
   }
-  ui.openMenu(e, items)
+  return items
 }
 
 function onRowDblClick(c: Commit) {
@@ -419,6 +436,12 @@ function commitMenu(e: MouseEvent, c: Commit) {
   const label = c.shortHash
   const branch = snapshot.value?.currentBranch ?? 'HEAD'
   const items: MenuItem[] = []
+  const strip = (n: string) => n.slice(n.indexOf('/') + 1)
+  for (const { ref: r, label: name } of displayRefs(c)) {
+    if (r.current || (r.kind !== 'local' && r.kind !== 'remote')) continue
+    if (r.kind === 'remote' && strip(r.name) === branch) continue
+    items.push({ label: `Checkout ${name}`, icon: Check, action: () => void checkoutRef(r) })
+  }
   if (!isHead) items.push({ label: 'Checkout this commit (detached)', icon: Check, action: () => git.checkoutCommit(c.hash) })
   items.push(
     { label: 'Create branch here…', icon: GitBranchPlus, action: () => git.createBranch({ ref: c.hash, label }) },
@@ -583,9 +606,14 @@ function rowIndex(virtualIndex: number) {
               <template v-for="(r, i) in displayRefs(c)" :key="r.ref.name">
                 <RefPill v-if="i < 1" class="min-w-0 shrink cursor-pointer" :label="r.label" v-bind="pillDrag(r.ref)" @pointerdown="onPillDown($event, r.ref)" @dblclick.stop="checkoutRef(r.ref)" @contextmenu.stop.prevent="refMenu($event, r.ref, r.label)" :ref-label="r.ref" :has-remote="r.hasRemote" :color="laneColor(layout!.rows[rowIndex(v.index)].color)" />
               </template>
-              <span v-if="displayRefs(c).length > 1" class="shrink-0 rounded-full bg-surface-3 px-1.5 text-[11px] leading-[18px] text-muted" :title="displayRefs(c).slice(1).map((r) => r.label).join(', ')">
+              <button
+                v-if="displayRefs(c).length > 1" type="button"
+                class="shrink-0 rounded-full bg-surface-3 px-1.5 text-[11px] leading-[18px] text-muted hover:bg-hover hover:text-fg"
+                :title="displayRefs(c).slice(1).map((r) => r.label).join(', ')"
+                @click.stop="moreRefsMenu($event, c)" @dblclick.stop @contextmenu.stop.prevent="moreRefsMenu($event, c)"
+              >
                 +{{ displayRefs(c).length - 1 }}
-              </span>
+              </button>
               <span
                 v-if="displayRefs(c).length && show.graph" class="ml-1 h-[1.5px] min-w-[6px] flex-1"
                 :style="{ background: laneColor(layout!.rows[rowIndex(v.index)].color) }"
