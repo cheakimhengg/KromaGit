@@ -243,6 +243,7 @@ export type GitAction =
   | { type: 'deleteTag'; name: string }
   | { type: 'submoduleUpdate'; path: string }
   | { type: 'restoreRef'; refname: string; oid: string }
+  | { type: 'restoreSnapshot'; branch: string | null; oid: string | null; refs: RefTip[] }
   | { type: 'deleteHeadRef' }
   | { type: 'fetch'; remote: string | null }
   | { type: 'pull'; mode: PullMode; track?: string }
@@ -272,8 +273,15 @@ export interface HeadState {
   branch: string | null
 }
 
+export interface RefTip {
+  name: string
+  oid: string
+}
+
 export interface OpOutcome {
   before: HeadState
+  /** where every local branch pointed before the action */
+  beforeRefs: RefTip[]
   after: HeadState
   data: string | null
   output: string

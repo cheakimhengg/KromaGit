@@ -341,3 +341,66 @@ fn checks_out_a_remote_only_branch_and_reuses_an_existing_local_one() {
     act(&d, serde_json::json!({ "type": "checkoutRemote", "remoteBranch": "origin/Featrue/HmacEnhance", "name": "Featrue/HmacEnhance" }));
     assert_eq!(sh(&d, &["rev-parse", "--abbrev-ref", "HEAD"]), "Featrue/HmacEnhance", "existing local branch is reused");
 }
+
+#[test]
+fn restore_snapshot_puts_branches_back_after_outside_changes_and_can_be_reversed() {
+    let tmp = repo();
+    let d = tmp.path();
+    let c1 = sh(d, &["rev-parse", "HEAD"]);
+    sh(d, &["branch", "feat"]);
+    write(d, "f.txt", "changed\n");
+    act(d, serde_json::json!({ "type": "stageAll" }));
+    let committed = act(d, serde_json::json!({ "type": "commit", "message": "app commit", "amend": false }));
+    let snap = serde_json::json!({
+        "type": "restoreSnapshot",
+        "branch": committed.before.branch,
+        "oid": committed.before.oid,
+        "refs": committed.before_refs.iter().map(|r| serde_json::json!({ "name": r.name, "oid": r.oid })).collect::<Vec<_>>(),
+    });
+    assert!(committed.before_refs.iter().any(|r| r.name == "refs/heads/feat" && r.oid == c1));
+
+    write(d, "g.txt", "outside\n");
+    sh(d, &["add", "g.txt"]);
+    sh(d, &["commit", "-qm", "outside commit"]);
+    let c3 = sh(d, &["rev-parse", "HEAD"]);
+    sh(d, &["checkout", "-q", "-b", "other"]);
+    sh(d, &["branch", "-D", "feat"]);
+    write(d, "wip.txt", "unsaved\n");
+
+    let restored = act(d, snap);
+    assert_eq!(restored.after.branch.as_deref(), Some("main"));
+    assert_eq!(restored.after.oid.as_deref(), Some(c1.as_str()));
+    assert_eq!(sh(d, &["rev-parse", "refs/heads/feat"]), c1);
+    assert_eq!(sh(d, &["rev-parse", "refs/heads/other"]), c3);
+    assert!(restored.output.contains("Stashes"));
+    assert!(sh(d, &["stash", "list"]).contains("KromaGit: saved before restore"));
+    assert!(st(d).unstaged.is_empty() && st(d).staged.is_empty());
+    assert_eq!(read(d, "f.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+
+    let back = serde_json::json!({
+        "type": "restoreSnapshot",
+        "branch": restored.before.branch,
+        "oid": restored.before.oid,
+        "refs": restored.before_refs.iter().map(|r| serde_json::json!({ "name": r.name, "oid": r.oid })).collect::<Vec<_>>(),
+    });
+    let undone = act(d, back);
+    assert_eq!(undone.after.branch.as_deref(), Some("other"));
+    assert_eq!(undone.after.oid.as_deref(), Some(c3.as_str()));
+    assert_eq!(sh(d, &["rev-parse", "refs/heads/main"]), c3);
+}
+
+#[test]
+fn restore_snapshot_refuses_during_a_merge() {
+    let tmp = repo();
+    let d = tmp.path();
+    let head = sh(d, &["rev-parse", "HEAD"]);
+    sh(d, &["checkout", "-q", "-b", "side"]);
+    write(d, "f.txt", "side\n");
+    sh(d, &["commit", "-qam", "side"]);
+    sh(d, &["checkout", "-q", "main"]);
+    write(d, "f.txt", "main\n");
+    sh(d, &["commit", "-qam", "main"]);
+    let _ = try_act(d, serde_json::json!({ "type": "merge", "target": "side" }));
+    let err = try_act(d, serde_json::json!({ "type": "restoreSnapshot", "branch": "main", "oid": head, "refs": [{ "name": "refs/heads/main", "oid": head }] })).unwrap_err();
+    assert!(err.contains("abort the merge"), "{err}");
+}

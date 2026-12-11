@@ -41,6 +41,8 @@ pub enum Action {
     CreateTag { name: String, target: Option<String>, message: Option<String> },
     DeleteTag { name: String },
     RestoreRef { refname: String, oid: String },
+    /// Puts every listed branch back where it was and checks out the saved HEAD; uncommitted work is stashed first.
+    RestoreSnapshot { branch: Option<String>, oid: Option<String>, refs: Vec<RefTip> },
     DeleteHeadRef,
     Fetch { remote: Option<String> },
     Pull { mode: String, #[serde(default)] track: Option<String> },
@@ -76,9 +78,18 @@ pub struct HeadState {
     pub branch: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RefTip {
+    pub name: String,
+    pub oid: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OpOutcome {
     pub before: HeadState,
+    /// Where every local branch pointed before the action.
+    pub before_refs: Vec<RefTip>,
     pub after: HeadState,
     /// Action-specific undo data: a backup stash oid, the applied patch, a deleted ref's oid…
     pub data: Option<String>,
@@ -254,8 +265,70 @@ fn validate_ref_name(git: &Git, name: &str) -> AppResult<()> {
         .map_err(|_| AppError::Internal(format!("“{name}” is not a valid branch or tag name.")))
 }
 
+pub fn branch_tips(git: &Git) -> AppResult<Vec<RefTip>> {
+    let out = git.run_string(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"])?;
+    Ok(out
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(oid, name)| RefTip { name: name.to_string(), oid: oid.to_string() })
+        .collect())
+}
+
+/// Branches checked out in other worktrees: moving them would pull the rug out from under that folder.
+fn other_worktree_branches(git: &Git) -> AppResult<Vec<String>> {
+    let here = std::fs::canonicalize(git.run_string(&["rev-parse", "--show-toplevel"])?.trim()).ok();
+    let list = git.run_string(&["worktree", "list", "--porcelain"])?;
+    let mut out = Vec::new();
+    let mut path = None;
+    for line in list.lines() {
+        if let Some(p) = line.strip_prefix("worktree ") {
+            path = std::fs::canonicalize(p).ok();
+        } else if let Some(b) = line.strip_prefix("branch ") {
+            if path != here {
+                out.push(b.to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
+const RESTORE_STASH_MSG: &str = "KromaGit: saved before restore";
+
+fn restore_snapshot(git: &Git, branch: Option<&str>, oid: Option<&str>, refs: &[RefTip]) -> AppResult<Out> {
+    if let Some(op) = operation_in_progress(git)? {
+        return Err(AppError::Internal(format!("Finish or abort the {op} first.")));
+    }
+    let stashed = has_local_changes(git)?;
+    if stashed {
+        git.run(&["stash", "push", "--include-untracked", "-m", RESTORE_STASH_MSG])?;
+    }
+    let busy = other_worktree_branches(git)?;
+    let now = branch_tips(git)?;
+    for tip in refs {
+        if !tip.name.starts_with("refs/heads/") || busy.contains(&tip.name) {
+            continue;
+        }
+        if now.iter().any(|n| n.name == tip.name && n.oid == tip.oid) {
+            continue;
+        }
+        git.run(&["update-ref", &tip.name, &tip.oid])?;
+    }
+    match (branch, oid) {
+        (Some(b), _) if refs.iter().any(|t| t.name == format!("refs/heads/{b}")) => {
+            git.run(&["checkout", "-f", b])?;
+        }
+        (_, Some(o)) => {
+            git.run(&["checkout", "-f", "--detach", o])?;
+        }
+        _ => {}
+    }
+    let text = if stashed { "Your uncommitted changes were saved in Stashes.".to_string() } else { String::new() };
+    Ok(Out { data: None, text })
+}
+
 pub fn run_action(git: &Git, action: &Action) -> AppResult<OpOutcome> {
     let before = head_state(git)?;
+    let before_refs = branch_tips(git)?;
     if matches!(
         action,
         Action::Checkout { .. } | Action::CheckoutDetached { .. } | Action::CheckoutRemote { .. } | Action::Pull { .. }
@@ -269,7 +342,7 @@ pub fn run_action(git: &Git, action: &Action) -> AppResult<OpOutcome> {
         perform(git, action)?
     };
     let after = head_state(git)?;
-    Ok(OpOutcome { before, after, data: out.data, output: out.text })
+    Ok(OpOutcome { before, before_refs, after, data: out.data, output: out.text })
 }
 
 /** Actions git refuses to run (or that can clash) while there are uncommitted changes. */
@@ -624,6 +697,7 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             git.run(&["update-ref", refname, oid, ""])?;
             Out::none()
         }
+        RestoreSnapshot { branch, oid, refs } => restore_snapshot(git, branch.as_deref(), oid.as_deref(), refs)?,
         DeleteHeadRef => {
             git.run(&["update-ref", "-d", "HEAD"])?;
             Out::none()

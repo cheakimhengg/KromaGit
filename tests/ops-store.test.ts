@@ -28,6 +28,7 @@ const git = await import('@/actions/git')
 let head = 'h1'
 const outcome = (before: string | null, after: string | null, data: string | null = null): OpOutcome => ({
   before: { oid: before, branch: 'main' },
+  beforeRefs: before ? [{ name: 'refs/heads/main', oid: before }] : [],
   after: { oid: after, branch: 'main' },
   data,
   output: '',
@@ -45,6 +46,7 @@ async function answerDialog(ok: boolean, values: Record<string, string> = {}, ch
 describe('ops store', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
+    localStorage.clear()
     vi.clearAllMocks()
     head = 'h1'
     api.getCommits.mockResolvedValue([])
@@ -85,16 +87,78 @@ describe('ops store', () => {
     expect(ops.nextUndo?.label).toBe('Commit')
   })
 
-  it('refuses to undo when HEAD moved outside the app', async () => {
+  it('asks before restoring when HEAD moved outside the app, and keeps history if cancelled', async () => {
     const ops = useOpsStore()
     api.runAction.mockResolvedValue(outcome('h1', 'h2'))
     await git.commit('feat: x', false)
     head = 'someone-else'
     const calls = api.runAction.mock.calls.length
-    await ops.undo()
+    const p = ops.undo()
+    await answerDialog(false)
+    await p
     expect(api.runAction.mock.calls.length).toBe(calls)
-    expect(ops.nextUndo).toBeNull()
-    expect(useUiStore().toasts.some((t) => t.kind === 'error' && t.title.startsWith("Can't undo"))).toBe(true)
+    expect(ops.nextUndo?.label).toBe('Commit')
+    expect(ops.running).toBeNull()
+  })
+
+  it('restores branches to before the action when confirmed, and the restore can be undone', async () => {
+    const ops = useOpsStore()
+    api.runAction.mockResolvedValueOnce(outcome('h1', 'h2'))
+    await git.commit('feat: x', false)
+    head = 'outside'
+    api.runAction.mockImplementation(async (_repo: string, a: GitAction) => {
+      if (a.type !== 'restoreSnapshot') throw new Error('unexpected')
+      const from = head
+      head = a.oid ?? head
+      return { before: { oid: from, branch: 'main' }, beforeRefs: [{ name: 'refs/heads/main', oid: from }], after: { oid: head, branch: a.branch }, data: null, output: 'Your uncommitted changes were saved in Stashes.' }
+    })
+    const p = ops.undo()
+    await answerDialog(true)
+    await p
+    expect(lastAction()).toEqual({ type: 'restoreSnapshot', branch: 'main', oid: 'h1', refs: [{ name: 'refs/heads/main', oid: 'h1' }] })
+    expect(ops.nextUndo?.label).toBe('Restore before “Commit”')
+    expect(useUiStore().toasts.some((t) => t.title === 'Restored to before “Commit”' && t.detail?.includes('Stashes'))).toBe(true)
+
+    await ops.undo()
+    expect(lastAction()).toEqual({ type: 'restoreSnapshot', branch: 'main', oid: 'outside', refs: [{ name: 'refs/heads/main', oid: 'outside' }] })
+    expect(head).toBe('outside')
+  })
+
+  it('still refuses to redo when HEAD moved outside the app', async () => {
+    const ops = useOpsStore()
+    api.runAction.mockImplementation(async (_repo: string, a: GitAction) => {
+      if (a.type === 'commit') { head = 'h2'; return outcome('h1', 'h2') }
+      if (a.type === 'reset') { head = a.target; return outcome(null, a.target) }
+      return outcome(head, head)
+    })
+    await git.commit('feat: x', false)
+    await ops.undo()
+    head = 'someone-else'
+    const calls = api.runAction.mock.calls.length
+    await ops.redo()
+    expect(api.runAction.mock.calls.length).toBe(calls)
+    expect(ops.nextRedo).toBeNull()
+    expect(useUiStore().toasts.some((t) => t.kind === 'error' && t.title.startsWith("Can't redo"))).toBe(true)
+  })
+
+  it('keeps undo history across restarts, but forgets entries older than a week', async () => {
+    api.runAction.mockResolvedValue(outcome('h1', 'h2'))
+    await git.commit('feat: x', false)
+    const saved = JSON.parse(localStorage.getItem('kromagit.undo') ?? '{}')
+    const path = Object.keys(saved)[0]
+    expect(saved[path].undo[0].label).toBe('Commit')
+
+    setActivePinia(createPinia())
+    useReposStore()
+    await flushPromises()
+    expect(useOpsStore().nextUndo?.label).toBe('Commit')
+
+    saved[path].undo[0].at = Date.now() - 8 * 24 * 60 * 60 * 1000
+    localStorage.setItem('kromagit.undo', JSON.stringify(saved))
+    setActivePinia(createPinia())
+    useReposStore()
+    await flushPromises()
+    expect(useOpsStore().nextUndo).toBeNull()
   })
 
   it('undoes the very first commit by deleting HEAD instead of resetting', async () => {
@@ -171,7 +235,7 @@ describe('ops store', () => {
   })
 
   it('creates a branch from a prompt and undoes by switching back then deleting', async () => {
-    api.runAction.mockResolvedValue({ before: { oid: 'h1', branch: 'main' }, after: { oid: 'h1', branch: 'feat/a' }, data: null, output: '' })
+    api.runAction.mockResolvedValue({ before: { oid: 'h1', branch: 'main' }, beforeRefs: [], after: { oid: 'h1', branch: 'feat/a' }, data: null, output: '' })
     const p = git.createBranch()
     await answerDialog(true, { name: 'feat/a' }, { checkout: true })
     await p

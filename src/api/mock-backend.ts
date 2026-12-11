@@ -131,5 +131,5 @@ function mockAction(path: string, action: GitAction): OpOutcome {
     case 'discardStaged': wc.staged = wc.staged.filter((f) => !action.paths.includes(f.path)); break
     case 'commit': wc.staged = []; break
   }
-  return { before: head, after: head, data: null, output: '' }
+  return { before: head, beforeRefs: [], after: head, data: null, output: '' }
 }

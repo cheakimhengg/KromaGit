@@ -52,7 +52,7 @@ KromaGit runs entirely on your computer: no server, no account, no telemetry. It
 - Merge/rebase conflicts show a banner with **Continue** and **Abort**
 
 **Safety**
-- **Undo / redo** for almost every action — guarded so it refuses if the repository changed behind your back
+- **Undo / redo** for almost every action, kept across restarts for a week; if the repository changed behind your back, it asks before putting your branches back (and that restore can be undone too)
 - Confirmation before anything destructive; discard and `reset --hard` keep a hidden backup that Undo restores
 - Network commands time out instead of hanging on a password prompt
 
