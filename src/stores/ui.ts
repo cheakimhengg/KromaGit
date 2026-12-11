@@ -203,10 +203,10 @@ export const useUiStore = defineStore('ui', () => {
 
   const requestCommit = () => commitRequest.value++
   const requestGenerate = () => generateRequest.value++
-  /** ⌘F: find inside the open diff, otherwise search the commit list. */
+  /** ⌘F: find inside the open file, otherwise search the commit list. */
   const findInDiffRequest = ref(0)
   function focusSearch() {
-    if (centerView.value === 'diff' && diffView.value === 'diff') {
+    if (centerView.value === 'diff') {
       findInDiffRequest.value++
       return
     }

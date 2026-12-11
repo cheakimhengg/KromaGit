@@ -527,7 +527,7 @@ watch(findHits, (hits) => {
   if (hits.length) scrollToRow(hits[0])
 })
 watch(() => ui.findInDiffRequest, () => {
-  if (view.value === 'diff' && !isImage.value) openFind()
+  if (view.value !== 'blame' && !isImage.value) openFind()
 })
 
 /** Where each change block really sits in the scrolled content (wrapped lines make rows taller), as % of the full height. */
@@ -646,7 +646,7 @@ const numColor = (l: DiffLine) => (l.kind === 'add' ? 'text-success/80' : l.kind
       </template>
 
       <div class="tb-sep" />
-      <button v-if="view === 'diff' && !isImage" type="button" class="tb-icon" :class="findOpen ? 'bg-surface-3 text-fg' : ''" title="Find in diff (⌘F)" @click="findOpen ? closeFind() : openFind()"><Search :size="14" /></button>
+      <button v-if="view !== 'blame' && !isImage" type="button" class="tb-icon" :class="findOpen ? 'bg-surface-3 text-fg' : ''" title="Find in diff (⌘F)" @click="findOpen ? closeFind() : openFind()"><Search :size="14" /></button>
       <button type="button" class="tb-btn" :class="view !== 'diff' ? 'bg-surface-3 text-fg' : 'text-muted hover:text-fg'" title="Every commit that changed this file" @click="toggleView('history')"><Clock :size="14" />History</button>
       <button v-if="!isImage" type="button" class="tb-btn" :class="view === 'blame' ? 'bg-surface-3 text-fg' : 'text-muted hover:text-fg'" title="Who last changed each line" @click="toggleView('blame')"><User :size="14" />Blame</button>
 
