@@ -5,6 +5,7 @@ import type { GitAction, OpOutcome, RefTip } from '@/types/git'
 import { useReposStore } from './repos'
 import { useUiStore } from './ui'
 import { useSettingsStore } from './settings'
+import { useProgressStore } from './progress'
 
 /** HEAD and every local branch just before an action: what "Restore anyway" goes back to. */
 export interface Snapshot {
@@ -135,6 +136,7 @@ export const useOpsStore = defineStore('ops', () => {
     let outcome: OpOutcome | null = null
     try {
       await repos.backgroundDone(tab.id)
+      useProgressStore().track(tab.path)
       outcome = await gitApi.runAction(tab.path, action)
       const plan = opts.undo?.(outcome) ?? null
       const stack = stackFor(tab.path)
@@ -155,6 +157,7 @@ export const useOpsStore = defineStore('ops', () => {
       if (!handled) ui.toast({ kind: 'error', title: `${label} failed`, detail: msg }, 9000)
     } finally {
       running.value = null
+      useProgressStore().stop()
       await repos.refresh(tab.id, opts.refresh ?? 'all')
     }
     return outcome

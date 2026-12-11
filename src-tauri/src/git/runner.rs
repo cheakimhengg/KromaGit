@@ -1,10 +1,65 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
+
 use crate::error::{AppError, AppResult};
+
+/// One step of git's `--progress` output, e.g. "Receiving objects" at 45%.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    pub phase: String,
+    pub percent: Option<u8>,
+}
+
+pub type ProgressFn = Arc<dyn Fn(&Progress) + Send + Sync>;
+
+const PROGRESS_PHASES: &[&str] = &[
+    "Enumerating objects",
+    "Counting objects",
+    "Compressing objects",
+    "Receiving objects",
+    "Resolving deltas",
+    "Writing objects",
+    "Unpacking objects",
+    "Updating files",
+    "Checking out files",
+    "Filtering content",
+];
+
+/// Reads one line of git's progress meter; `None` for anything else.
+pub fn parse_progress(line: &str) -> Option<Progress> {
+    let t = line.trim();
+    let t = t.strip_prefix("remote:").map(str::trim_start).unwrap_or(t);
+    let (phase, rest) = t.split_once(':')?;
+    if !PROGRESS_PHASES.contains(&phase) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    let percent = (digits > 0 && rest[digits..].starts_with('%')).then(|| rest[..digits].parse::<u8>().ok()).flatten().map(|p| p.min(100));
+    Some(Progress { phase: phase.to_string(), percent })
+}
+
+/// Keeps a finished stderr line unless it is progress, which goes to `tx` instead.
+fn take_line(line: &mut Vec<u8>, kept: &mut Vec<u8>, tx: Option<&Sender<Progress>>) {
+    match parse_progress(&String::from_utf8_lossy(line)) {
+        Some(p) => {
+            if let Some(tx) = tx {
+                let _ = tx.send(p);
+            }
+        }
+        None => {
+            kept.extend_from_slice(line);
+            kept.push(b'\n');
+        }
+    }
+    line.clear();
+}
 
 #[derive(Default)]
 pub struct RunOptions<'a> {
@@ -108,14 +163,31 @@ pub fn git_binary() -> &'static str {
     })
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Git {
     cwd: PathBuf,
+    progress: Option<ProgressFn>,
+}
+
+impl std::fmt::Debug for Git {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Git").field("cwd", &self.cwd).finish()
+    }
 }
 
 impl Git {
     pub fn new(cwd: impl Into<PathBuf>) -> Self {
-        Self { cwd: cwd.into() }
+        Self { cwd: cwd.into(), progress: None }
+    }
+
+    /// Reports git's progress meter while network commands run.
+    pub fn with_progress(mut self, f: ProgressFn) -> Self {
+        self.progress = Some(f);
+        self
+    }
+
+    pub fn reports_progress(&self) -> bool {
+        self.progress.is_some()
     }
 
     pub fn cwd(&self) -> &Path {
@@ -193,16 +265,60 @@ impl Git {
             }
             buf
         });
+        let (tx, rx) = channel::<Progress>();
+        let report = self.progress.is_some();
         let err_thread = std::thread::spawn(move || {
-            let mut buf = Vec::new();
+            let mut kept = Vec::new();
+            let mut line = Vec::new();
+            let mut chunk = [0u8; 8192];
             if let Some(s) = stderr.as_mut() {
-                let _ = s.read_to_end(&mut buf);
+                while let Ok(n) = s.read(&mut chunk) {
+                    if n == 0 {
+                        break;
+                    }
+                    for &b in &chunk[..n] {
+                        if b == b'\r' || b == b'\n' {
+                            if !line.is_empty() {
+                                take_line(&mut line, &mut kept, report.then_some(&tx));
+                            }
+                        } else {
+                            line.push(b);
+                        }
+                    }
+                }
             }
-            buf
+            if !line.is_empty() {
+                take_line(&mut line, &mut kept, report.then_some(&tx));
+            }
+            kept
         });
 
         let started = Instant::now();
+        let mut shown: Option<(Progress, Instant)> = None;
+        let mut emit = |flush: bool| {
+            let Some(cb) = &self.progress else { return };
+            let mut latest = None;
+            while let Ok(p) = rx.try_recv() {
+                if shown.as_ref().is_some_and(|(s, _)| s.phase == p.phase) {
+                    latest = Some(p);
+                    continue;
+                }
+                if let Some(end) = latest.take() {
+                    cb(&end);
+                }
+                cb(&p);
+                shown = Some((p, Instant::now()));
+            }
+            if let Some(p) = latest {
+                let due = flush || shown.as_ref().is_none_or(|(_, at)| at.elapsed() >= Duration::from_millis(100));
+                if due && shown.as_ref().is_none_or(|(s, _)| *s != p) {
+                    cb(&p);
+                    shown = Some((p, Instant::now()));
+                }
+            }
+        };
         let status = loop {
+            emit(false);
             if let Some(status) = child.try_wait()? {
                 break status;
             }
@@ -224,6 +340,7 @@ impl Git {
         }
         let stdout = out_thread.join().unwrap_or_default();
         let stderr = err_thread.join().unwrap_or_default();
+        emit(true);
 
         let code = status.code().unwrap_or(-1);
         let ok_codes = if opts.ok_codes.is_empty() { &[0][..] } else { opts.ok_codes };
@@ -262,6 +379,24 @@ pub fn split_nul(raw: &[u8]) -> Vec<String> {
         parts.pop();
     }
     parts
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::{parse_progress, Progress};
+
+    #[test]
+    fn reads_local_and_remote_progress_lines() {
+        assert_eq!(
+            parse_progress("Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s"),
+            Some(Progress { phase: "Receiving objects".into(), percent: Some(45) })
+        );
+        assert_eq!(parse_progress("remote: Counting objects: 100% (8/8), done."), Some(Progress { phase: "Counting objects".into(), percent: Some(100) }));
+        assert_eq!(parse_progress("remote: Enumerating objects: 5, done."), Some(Progress { phase: "Enumerating objects".into(), percent: None }));
+        assert_eq!(parse_progress("To http://example.test/repo.git"), None);
+        assert_eq!(parse_progress("error: failed to push some refs"), None);
+        assert_eq!(parse_progress("remote: Total 3 (delta 0), reused 0 (delta 0)"), None);
+    }
 }
 
 #[cfg(test)]

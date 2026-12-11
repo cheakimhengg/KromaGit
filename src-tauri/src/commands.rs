@@ -67,8 +67,25 @@ pub async fn get_file_diff(repo: String, request: DiffRequest) -> AppResult<File
 }
 
 #[tauri::command]
-pub async fn clone_repo(url: String, parent: String, name: String) -> AppResult<git::model::RepoInfo> {
-    blocking(move || git::clone_repo(&url, &parent, &name)).await
+pub async fn clone_repo(app: tauri::AppHandle, url: String, parent: String, name: String) -> AppResult<git::model::RepoInfo> {
+    let target = std::path::Path::new(&parent).join(&name).to_string_lossy().into_owned();
+    let progress = progress_events(app, target);
+    blocking(move || git::clone_repo(&url, &parent, &name, Some(progress))).await
+}
+
+#[derive(serde::Serialize, Clone)]
+struct ProgressEvent {
+    repo: String,
+    phase: String,
+    percent: Option<u8>,
+}
+
+/// Sends git's progress meter to the window as `git://progress` events.
+fn progress_events(app: tauri::AppHandle, repo: String) -> git::runner::ProgressFn {
+    use tauri::Emitter;
+    std::sync::Arc::new(move |p: &git::runner::Progress| {
+        let _ = app.emit("git://progress", ProgressEvent { repo: repo.clone(), phase: p.phase.clone(), percent: p.percent });
+    })
 }
 
 #[tauri::command]
@@ -82,8 +99,9 @@ pub async fn get_file_image(repo: String, request: DiffRequest) -> AppResult<git
 }
 
 #[tauri::command]
-pub async fn git_action(repo: String, action: git::ops::Action) -> AppResult<git::ops::OpOutcome> {
-    blocking(move || git::ops::run_action(&Git::new(repo), &action)).await
+pub async fn git_action(app: tauri::AppHandle, repo: String, action: git::ops::Action) -> AppResult<git::ops::OpOutcome> {
+    let git = Git::new(&repo).with_progress(progress_events(app, repo.clone()));
+    blocking(move || git::ops::run_action(&git, &action)).await
 }
 
 #[tauri::command]

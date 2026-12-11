@@ -244,7 +244,11 @@ fn pull_merge(git: &Git) -> AppResult<Out> {
 }
 
 fn network(git: &Git, args: &[&str]) -> AppResult<Out> {
-    let out = git.exec(args, &RunOptions { timeout: Some(NETWORK_TIMEOUT), ..Default::default() })?;
+    let mut full: Vec<&str> = args.to_vec();
+    if git.reports_progress() && !full.is_empty() {
+        full.insert(1, "--progress");
+    }
+    let out = git.exec(&full, &RunOptions { timeout: Some(NETWORK_TIMEOUT), ..Default::default() })?;
     let mut t = text(out.stderr);
     let o = text(out.stdout);
     if !o.is_empty() {

@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { errorMessage, gitApi, inTauri } from '@/api/git'
 import { repoNameFromUrl } from '@/lib/format'
 import { useUiStore } from './ui'
+import { useProgressStore } from './progress'
 
 const groupId = () => `group-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`
 
@@ -468,6 +469,8 @@ export const useReposStore = defineStore('repos', () => {
     const name = second.values.name.trim()
     cloning.value = url
     ui.toast({ kind: 'info', title: `Cloning ${name}…`, detail: url }, 4000)
+    const progress = useProgressStore()
+    progress.track('*')
     try {
       const info = await gitApi.cloneRepo(url, parent, name)
       ui.toast({ kind: 'success', title: `Cloned ${info.name}` }, 2500)
@@ -476,6 +479,7 @@ export const useReposStore = defineStore('repos', () => {
       ui.toast({ kind: 'error', title: 'Clone failed', detail: errorMessage(e) }, 9000)
     } finally {
       cloning.value = null
+      progress.stop()
     }
   }
 

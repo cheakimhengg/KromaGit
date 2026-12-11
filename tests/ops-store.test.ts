@@ -258,3 +258,26 @@ describe('ops store', () => {
     await first
   })
 })
+
+describe('git progress', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('only shows progress for the repo being worked on, and clears when done', async () => {
+    const { useProgressStore } = await import('@/stores/progress')
+    const p = useProgressStore()
+    p.receive({ repo: '/a', phase: 'Receiving objects', percent: 10 })
+    expect(p.label).toBeNull()
+    p.track('/a')
+    p.receive({ repo: '/b', phase: 'Writing objects', percent: 50 })
+    expect(p.label).toBeNull()
+    p.receive({ repo: '/a', phase: 'Receiving objects', percent: 45 })
+    expect(p.label).toBe('Receiving objects 45%')
+    p.receive({ repo: '/a', phase: 'Enumerating objects', percent: null })
+    expect(p.label).toBe('Enumerating objects')
+    p.stop()
+    expect(p.label).toBeNull()
+    p.track('*')
+    p.receive({ repo: '/new/clone', phase: 'Resolving deltas', percent: 100 })
+    expect(p.label).toBe('Resolving deltas 100%')
+  })
+})

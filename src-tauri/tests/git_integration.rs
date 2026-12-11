@@ -244,14 +244,33 @@ fn clones_a_repository_and_refuses_to_overwrite() {
     let dest = tempfile::tempdir().unwrap();
     let parent = dest.path().to_string_lossy().to_string();
     let url = src.path().to_string_lossy().to_string();
-    let info = clone_repo(&url, &parent, "copy").unwrap();
+    let info = clone_repo(&url, &parent, "copy", None).unwrap();
     assert_eq!(info.name, "copy");
     assert!(dest.path().join("copy/a.txt").exists());
 
-    assert!(clone_repo(&url, &parent, "copy").is_err(), "existing folder is never overwritten");
-    assert!(clone_repo(&url, &parent, "../escape").is_err());
-    assert!(clone_repo("--upload-pack=evil", &parent, "x").is_err());
-    assert!(clone_repo(&url, "/definitely/not/here", "x").is_err());
+    assert!(clone_repo(&url, &parent, "copy", None).is_err(), "existing folder is never overwritten");
+    assert!(clone_repo(&url, &parent, "../escape", None).is_err());
+    assert!(clone_repo("--upload-pack=evil", &parent, "x", None).is_err());
+    assert!(clone_repo(&url, "/definitely/not/here", "x", None).is_err());
+}
+
+#[test]
+fn clone_reports_progress_and_keeps_it_out_of_messages() {
+    use git::clone_repo;
+    use std::sync::{Arc, Mutex};
+    let src = sample_repo();
+    let dest = tempfile::tempdir().unwrap();
+    let parent = dest.path().to_string_lossy().to_string();
+    let url = format!("file://{}", src.path().to_string_lossy());
+    let seen: Arc<Mutex<Vec<git::runner::Progress>>> = Arc::default();
+    let sink = seen.clone();
+    clone_repo(&url, &parent, "copy", Some(Arc::new(move |p| sink.lock().unwrap().push(p.clone())))).unwrap();
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().any(|p| p.percent == Some(100)), "{seen:?}");
+
+    let g = Git::new(dest.path().join("copy")).with_progress(Arc::new(|_| {}));
+    let out = git::ops::run_action(&g, &serde_json::from_value(serde_json::json!({ "type": "fetch", "remote": null })).unwrap()).unwrap();
+    assert!(!out.output.contains('%'), "{}", out.output);
 }
 
 #[test]
@@ -468,7 +487,7 @@ fn staging_buttons_keep_a_conflicted_merge_intact() {
     assert!(sh_out(d, &["diff", "--cached", "--name-only"]).contains("g.txt"));
     assert!(run_action(&g, &Action::Stage { paths: vec!["f.txt".into()] }).is_err());
 
-    let out = run_action(&g, &Action::DiscardStaged { paths: vec!["g.txt".into()] }).unwrap();
+    let out = git::ops::run_action(&g, &Action::DiscardStaged { paths: vec!["g.txt".into()] }).unwrap();
     assert!(!d.join("g.txt").exists());
     let b: serde_json::Value = serde_json::from_str(out.data.as_deref().unwrap()).unwrap();
     assert!(b["index"].as_str().unwrap().contains("from other"));
@@ -567,7 +586,7 @@ fn checking_out_a_remote_branch_can_replace_a_diverged_local_copy() {
     let g = Git::new(&d);
     use git::ops::{run_action, Action};
     let keep = Action::CheckoutRemote { remote_branch: "origin/demo".into(), name: "demo".into(), reset: false };
-    let out = run_action(&g, &keep).unwrap();
+    let out = git::ops::run_action(&g, &keep).unwrap();
     assert!(out.output.contains("not on origin/demo"), "{}", out.output);
     assert_eq!(sh_out(&d, &["log", "-1", "--format=%s"]).trim(), "local only");
 
