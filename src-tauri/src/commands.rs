@@ -295,6 +295,21 @@ pub async fn list_tree(repo: String, commit: String) -> AppResult<Vec<String>> {
 }
 
 #[tauri::command]
-pub async fn blame_file(repo: String, path: String, rev: Option<String>) -> AppResult<Vec<git::history::BlameLine>> {
-    blocking(move || git::history::blame(&Git::new(repo), &path, rev.as_deref())).await
+pub async fn blame_file(
+    repo: String,
+    path: String,
+    rev: Option<String>,
+    ignore_whitespace: Option<bool>,
+    use_ignore_revs: Option<bool>,
+) -> AppResult<Vec<git::history::BlameLine>> {
+    let opts = git::history::BlameOptions {
+        ignore_whitespace: ignore_whitespace.unwrap_or(false),
+        use_ignore_revs: use_ignore_revs.unwrap_or(false),
+    };
+    blocking(move || git::history::blame(&Git::new(repo), &path, rev.as_deref(), opts)).await
+}
+
+#[tauri::command]
+pub async fn ignored_revs_count(repo: String) -> AppResult<usize> {
+    blocking(move || Ok(git::history::ignored_revs_count(&Git::new(repo)))).await
 }

@@ -121,6 +121,19 @@ export const useUiStore = defineStore('ui', () => {
     })(),
   })
   watch(diffOptions, (v) => localStorage.setItem(DIFF_OPTS_KEY, JSON.stringify(v)), { deep: true })
+  const BLAME_OPTS_KEY = 'kromagit.blameOptions.v1'
+  const blameOptions = ref({
+    ignoreWhitespace: false,
+    useIgnoreRevs: true,
+    ...(() => {
+      try {
+        return JSON.parse(localStorage.getItem(BLAME_OPTS_KEY) ?? '{}') as Record<string, boolean>
+      } catch {
+        return {}
+      }
+    })(),
+  })
+  watch(blameOptions, (v) => localStorage.setItem(BLAME_OPTS_KEY, JSON.stringify(v)), { deep: true })
   const fileViewMode = ref<'list' | 'tree'>(stored('kromagit.fileViewMode', ['list', 'tree'] as const, 'list'))
   watch(fileViewMode, (v) => localStorage.setItem('kromagit.fileViewMode', v))
   const settingsOpen = ref(false)
@@ -280,7 +293,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    sidebarCollapsed, sidebarSections, selectedCommit, centerView, diffTarget, diffPath, diffSource, diffMode, diffView, diffOptions, fileViewMode,
+    sidebarCollapsed, sidebarSections, selectedCommit, centerView, diffTarget, diffPath, diffSource, diffMode, diffView, diffOptions, blameOptions, fileViewMode,
     settingsOpen, conflictPath, settingsTab, paletteOpen, switcherOpen, repoMenuOpen, terminalOpen, terminalHeight, home, commitRequest, commitMessage, amendPending, generateRequest, searchRequest, previousView, menu, toasts, dialog,
     selectCommit, openDiff, toggleDiff, closeDiff, showPanel, openSettings, requestCommit, requestGenerate, focusSearch, findInDiffRequest, resetForRepoSwitch, openMenu, openMenuBelow, closeMenu, toast, dismissToast, notWired,
     openDialog, closeDialog, confirm, prompt,
