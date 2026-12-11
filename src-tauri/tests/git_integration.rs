@@ -308,6 +308,27 @@ fn blame_can_skip_commits_listed_in_the_ignore_revs_file() {
 }
 
 #[test]
+fn blame_falls_back_to_a_normal_blame_when_the_ignore_revs_file_is_invalid() {
+    use git::history::{blame, ignored_revs_count, BlameOptions};
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    sh(d, &["-c", "init.defaultBranch=main", "init", "-q"]);
+    write(d, "f.txt", "one\ntwo\n");
+    sh(d, &["add", "-A"]);
+    sh(d, &["commit", "-qm", "logic"]);
+    write(d, "f.txt", "one\ntwo \n");
+    sh(d, &["commit", "-qam", "format"]);
+    let format = sh_out(d, &["rev-parse", "HEAD"]);
+    write(d, ".git-blame-ignore-revs", &format!("{}\n", &format[..7]));
+    let g = Git::new(d);
+
+    assert_eq!(ignored_revs_count(&g), 0, "an invalid file ignores nothing");
+    let lines = blame(&g, "f.txt", None, BlameOptions { use_ignore_revs: true, ..Default::default() }).unwrap();
+    assert_eq!(lines.len(), 2, "blame still works");
+    assert_eq!(lines[1].summary, "format", "and falls back to the normal attribution");
+}
+
+#[test]
 fn diff_can_ignore_whitespace_and_show_the_whole_file() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();

@@ -109,33 +109,58 @@ fn ignore_revs_path(git: &Git) -> Option<std::path::PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// How many commits `.git-blame-ignore-revs` lists; 0 when there is no such file.
+/// Commit ids listed in `.git-blame-ignore-revs`, or None when the file is missing or has an
+/// entry git would reject (git wants full-length hex ids; `#` starts a comment).
+fn ignore_revs_entries(git: &Git) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(ignore_revs_path(git)?).ok()?;
+    let mut ids = Vec::new();
+    for line in text.lines() {
+        let id = line.split('#').next().unwrap_or("").trim();
+        if id.is_empty() {
+            continue;
+        }
+        if !matches!(id.len(), 40 | 64) || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        ids.push(id.to_string());
+    }
+    Some(ids)
+}
+
+/// How many commits `.git-blame-ignore-revs` lists; 0 when there is no such file or it is
+/// invalid (blame then falls back to a normal one, so nothing is actually ignored).
 pub fn ignored_revs_count(git: &Git) -> usize {
-    ignore_revs_path(git)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count())
-        .unwrap_or(0)
+    ignore_revs_entries(git).map_or(0, |ids| ids.len())
 }
 
 pub fn blame(git: &Git, path: &str, rev: Option<&str>, opts: BlameOptions) -> AppResult<Vec<BlameLine>> {
     check_path(path)?;
-    let ignore_file = if opts.use_ignore_revs { ignore_revs_path(git) } else { None }
-        .map(|p| p.to_string_lossy().into_owned());
-    let mut args = vec!["blame", "--porcelain"];
-    if opts.ignore_whitespace {
-        args.push("-w");
-    }
-    if let Some(f) = &ignore_file {
-        args.extend(["--ignore-revs-file", f.as_str()]);
-    }
     if let Some(r) = rev {
         if r.starts_with('-') {
             return Err(AppError::Internal(format!("Not a revision: {r}")));
         }
-        args.push(r);
     }
-    args.extend(["--", path]);
-    Ok(parse_blame(&String::from_utf8_lossy(&git.run(&args)?)))
+    let run = |ignore_file: Option<&str>| -> AppResult<Vec<BlameLine>> {
+        let mut args = vec!["blame", "--porcelain"];
+        if opts.ignore_whitespace {
+            args.push("-w");
+        }
+        if let Some(f) = ignore_file {
+            args.extend(["--ignore-revs-file", f]);
+        }
+        if let Some(r) = rev {
+            args.push(r);
+        }
+        args.extend(["--", path]);
+        Ok(parse_blame(&String::from_utf8_lossy(&git.run(&args)?)))
+    };
+    let ignore_file = if opts.use_ignore_revs { ignore_revs_path(git) } else { None }
+        .map(|p| p.to_string_lossy().into_owned());
+    match ignore_file.as_deref() {
+        // a bad entry (e.g. an abbreviated hash) makes git fail the whole blame: show a normal one instead
+        Some(f) => run(Some(f)).or_else(|_| run(None)),
+        None => run(None),
+    }
 }
 
 #[derive(Default, Clone)]
