@@ -94,9 +94,40 @@ pub fn list_tree(git: &Git, commit: &str) -> AppResult<Vec<String>> {
     Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
 }
 
-pub fn blame(git: &Git, path: &str, rev: Option<&str>) -> AppResult<Vec<BlameLine>> {
+const IGNORE_REVS_FILE: &str = ".git-blame-ignore-revs";
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BlameOptions {
+    /// `-w`: a line that only differs in whitespace keeps its earlier author
+    pub ignore_whitespace: bool,
+    /// skip the commits listed in the repository's `.git-blame-ignore-revs`, when it exists
+    pub use_ignore_revs: bool,
+}
+
+fn ignore_revs_path(git: &Git) -> Option<std::path::PathBuf> {
+    let p = git.cwd().join(IGNORE_REVS_FILE);
+    p.is_file().then_some(p)
+}
+
+/// How many commits `.git-blame-ignore-revs` lists; 0 when there is no such file.
+pub fn ignored_revs_count(git: &Git) -> usize {
+    ignore_revs_path(git)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count())
+        .unwrap_or(0)
+}
+
+pub fn blame(git: &Git, path: &str, rev: Option<&str>, opts: BlameOptions) -> AppResult<Vec<BlameLine>> {
     check_path(path)?;
+    let ignore_file = if opts.use_ignore_revs { ignore_revs_path(git) } else { None }
+        .map(|p| p.to_string_lossy().into_owned());
     let mut args = vec!["blame", "--porcelain"];
+    if opts.ignore_whitespace {
+        args.push("-w");
+    }
+    if let Some(f) = &ignore_file {
+        args.extend(["--ignore-revs-file", f.as_str()]);
+    }
     if let Some(r) = rev {
         if r.starts_with('-') {
             return Err(AppError::Internal(format!("Not a revision: {r}")));

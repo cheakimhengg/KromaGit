@@ -274,13 +274,37 @@ fn file_history_follows_renames_and_blame_reads_lines() {
     assert_eq!(h[2].path, "old.txt", "path before the rename");
     assert_eq!(h[0].path, "new.txt");
 
-    let b = blame(&g, "new.txt", None).unwrap();
+    let b = blame(&g, "new.txt", None, Default::default()).unwrap();
     assert_eq!(b.len(), 4);
     assert_eq!((b[1].content.as_str(), b[1].summary.as_str()), ("TWO", "edit"));
     assert_eq!(b[0].summary, "add old");
-    let at = blame(&g, "new.txt", Some(&h[1].commit.hash)).unwrap();
+    let at = blame(&g, "new.txt", Some(&h[1].commit.hash), Default::default()).unwrap();
     assert_eq!(at[1].content, "two", "blame at an older commit");
     assert!(file_history(&g, "--evil", 5).is_err());
+}
+
+#[test]
+fn blame_can_skip_commits_listed_in_the_ignore_revs_file() {
+    use git::history::{blame, ignored_revs_count, BlameOptions};
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    sh(d, &["-c", "init.defaultBranch=main", "init", "-q"]);
+    write(d, "f.txt", "one\ntwo\n");
+    sh(d, &["add", "-A"]);
+    sh(d, &["commit", "-qm", "logic"]);
+    write(d, "f.txt", "one\ntwo \n");
+    sh(d, &["commit", "-qam", "format"]);
+    let format = sh_out(d, &["rev-parse", "HEAD"]);
+    write(d, ".git-blame-ignore-revs", &format!("# formatting\n\n{format}\n"));
+    let g = Git::new(d);
+
+    assert_eq!(ignored_revs_count(&g), 1, "comments and blank lines are not counted");
+    let plain = blame(&g, "f.txt", None, BlameOptions::default()).unwrap();
+    assert_eq!(plain[1].summary, "format", "without the option the formatting commit owns the line");
+    let skipped = blame(&g, "f.txt", None, BlameOptions { use_ignore_revs: true, ..Default::default() }).unwrap();
+    assert_eq!(skipped[1].summary, "logic");
+    let ws = blame(&g, "f.txt", None, BlameOptions { ignore_whitespace: true, ..Default::default() }).unwrap();
+    assert_eq!(ws[1].summary, "logic", "-w ignores a whitespace-only change");
 }
 
 #[test]
