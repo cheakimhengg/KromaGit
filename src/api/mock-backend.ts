@@ -86,6 +86,7 @@ export const mockApi: GitApi = {
     return delay(picked.map((commit, i) => ({ commit, path: i > 10 ? file.replace(/[^/]+$/, 'old-$&') : file })))
   },
   listTree: () => delay(['README.md', 'package.json', 'src/main.ts', 'src/App.vue', 'src/lib/format.ts', 'src/lib/graph-layout.ts', 'src/components/graph/GraphCell.vue', 'src/components/graph/RefPill.vue', 'src/stores/ui.ts', 'docs/guide.md']),
+  ignoredRevsCount: () => delay(0),
   blame: (path, file) => {
     const all = repo(path).commits
     const d = mockDiff(file)

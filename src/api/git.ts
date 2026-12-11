@@ -14,7 +14,8 @@ export interface GitApi {
   getFileDiff(repo: string, target: DiffTarget, opts?: DiffOptions): Promise<FileDiff>
   getFileImage(repo: string, target: DiffTarget): Promise<ImagePair>
   fileHistory(repo: string, path: string, limit?: number): Promise<FileHistoryEntry[]>
-  blame(repo: string, path: string, rev?: string): Promise<BlameLine[]>
+  blame(repo: string, path: string, rev?: string, opts?: BlameOptions): Promise<BlameLine[]>
+  ignoredRevsCount(repo: string): Promise<number>
   listTree(repo: string, commit: string): Promise<string[]>
   readConflict(repo: string, path: string): Promise<ConflictFile>
   writeResolved(repo: string, path: string, text: string): Promise<void>
@@ -32,6 +33,11 @@ export interface GitApi {
 export interface DiffOptions {
   ignoreWhitespace?: boolean
   fullFile?: boolean
+}
+
+export interface BlameOptions {
+  ignoreWhitespace?: boolean
+  useIgnoreRevs?: boolean
 }
 
 function diffRequest(target: DiffTarget, opts: DiffOptions = {}) {
@@ -90,7 +96,8 @@ const tauriApi: GitApi = {
     const commits = normalizeCommits(raw.map((r) => r.commit))
     return raw.map((r, i) => ({ commit: commits[i], path: r.path }))
   },
-  blame: (repo, path, rev) => invoke<BlameLine[]>('blame_file', { repo, path, rev: rev ?? null }),
+  blame: (repo, path, rev, opts) => invoke<BlameLine[]>('blame_file', { repo, path, rev: rev ?? null, ignoreWhitespace: !!opts?.ignoreWhitespace, useIgnoreRevs: !!opts?.useIgnoreRevs }),
+  ignoredRevsCount: (repo) => invoke<number>('ignored_revs_count', { repo }),
   listTree: (repo, commit) => invoke<string[]>('list_tree', { repo, commit }),
   readConflict: (repo, path) => invoke<ConflictFile>('read_conflict', { repo, path }),
   writeResolved: (repo, path, text) => invoke<void>('write_resolved', { repo, path, text }),
