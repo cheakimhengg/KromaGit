@@ -273,6 +273,14 @@ export interface HeadState {
   branch: string | null
 }
 
+export interface SubmodulePush {
+  path: string
+  branch: string
+  /** e.g. origin/demo */
+  upstream: string
+  commits: number
+}
+
 export interface RefTip {
   name: string
   oid: string

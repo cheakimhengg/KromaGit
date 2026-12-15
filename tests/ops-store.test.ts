@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   getCommitDetails: vi.fn(),
   getFileDiff: vi.fn(),
   runAction: vi.fn(),
+  submodulesToPush: vi.fn(),
   openInTerminal: vi.fn(),
   openInEditor: vi.fn(),
 }))
@@ -279,5 +280,52 @@ describe('git progress', () => {
     p.track('*')
     p.receive({ repo: '/new/clone', phase: 'Resolving deltas', percent: 100 })
     expect(p.label).toBe('Resolving deltas 100%')
+  })
+})
+
+describe('push with submodules', () => {
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.clearAllMocks()
+    api.getCommits.mockResolvedValue([])
+    api.getRefs.mockResolvedValue({ branches: [], remotes: [{ name: 'origin', url: 'https://git.example.test/team/wl.git' }], tags: [], stashes: [], worktrees: [], submodules: [], lastFetch: null })
+    api.getStatus.mockResolvedValue({ head: { branch: 'main', oid: 'h1', detached: false, upstream: 'origin/main', ahead: 1, behind: 0 }, staged: [], unstaged: [], operation: null })
+    api.runAction.mockResolvedValue({ before: { oid: 'h1', branch: 'main' }, beforeRefs: [], after: { oid: 'h1', branch: 'main' }, data: null, output: '' })
+    useReposStore()
+    await flushPromises()
+  })
+
+  it('asks before also pushing a submodule, and does nothing if cancelled', async () => {
+    api.submodulesToPush.mockResolvedValue([{ path: 'backend/monika', branch: 'demo', upstream: 'origin/demo', commits: 4 }])
+    const p = git.push()
+    await flushPromises(2)
+    const d = useUiStore().dialog
+    expect(d?.title).toBe('Also push backend/monika?')
+    expect(d?.message).toBe('backend/monika → origin/demo (4 commits)')
+    useUiStore().closeDialog(null)
+    await p
+    expect(api.runAction).not.toHaveBeenCalled()
+
+    const q = git.push()
+    await answerDialog(true)
+    await q
+    expect(lastAction()).toMatchObject({ type: 'push', force: false })
+  })
+
+  it('shows why a submodule blocks the push before pushing anything', async () => {
+    api.submodulesToPush.mockRejectedValue({ kind: 'internal', message: "backend/monika points at d8a70109b, which isn't on its remote, and the submodule isn't on a branch." })
+    await git.push()
+    const t = useUiStore().toasts.find((x) => x.kind === 'error')
+    expect(t?.title).toBe("Can't push main yet")
+    expect(t?.detail).toContain('backend/monika points at d8a70109b')
+    expect(api.runAction).not.toHaveBeenCalled()
+  })
+
+  it('pushes straight away when no submodule needs it', async () => {
+    api.submodulesToPush.mockResolvedValue([])
+    await git.push()
+    expect(useUiStore().dialog).toBeNull()
+    expect(lastAction()).toMatchObject({ type: 'push' })
   })
 })

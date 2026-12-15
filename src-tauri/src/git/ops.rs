@@ -243,6 +243,85 @@ fn pull_merge(git: &Git) -> AppResult<Out> {
     Ok(out)
 }
 
+/// A submodule whose commit the parent points at isn't on any remote yet, and how it will be pushed.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmodulePush {
+    pub path: String,
+    pub branch: String,
+    /// e.g. `origin/demo`
+    pub upstream: String,
+    /// commits on `branch` its upstream doesn't have yet
+    pub commits: u32,
+    #[serde(skip)]
+    remote: String,
+    #[serde(skip)]
+    merge: String,
+}
+
+/// Submodules that must be pushed before the parent can be: each goes on its own branch to its
+/// own upstream (git's on-demand mode reuses the parent's branch name, which fails when a
+/// submodule is on e.g. `demo`). Errors name the submodule when one can't be pushed safely.
+pub fn submodules_to_push(git: &Git) -> AppResult<Vec<SubmodulePush>> {
+    if !git.cwd().join(".gitmodules").is_file() {
+        return Ok(Vec::new());
+    }
+    let tree = git.run_with_codes(&["ls-tree", "-r", "-z", "HEAD"], &[0, 128])?;
+    let mut plan = Vec::new();
+    for entry in tree.split(|b| *b == 0).filter(|e| e.starts_with(b"160000 commit ")) {
+        let entry = String::from_utf8_lossy(entry);
+        let Some((meta, path)) = entry.split_once('\t') else { continue };
+        let Some(oid) = meta.split(' ').nth(2) else { continue };
+        let s = git.at(path);
+        if !s.cwd().join(".git").exists() || s.exec(&["cat-file", "-e", &format!("{oid}^{{commit}}")], &RunOptions::default()).is_err() {
+            continue;
+        }
+        if s.exec(&["merge-base", "--is-ancestor", oid, "@{upstream}"], &RunOptions::default()).is_ok() {
+            continue;
+        }
+        if !s.run_string(&["branch", "-r", "--contains", oid])?.trim().is_empty() {
+            continue;
+        }
+        let short = &oid[..oid.len().min(9)];
+        let branch = String::from_utf8_lossy(&s.run_with_codes(&["symbolic-ref", "-q", "--short", "HEAD"], &[0, 1])?).trim().to_string();
+        if branch.is_empty() {
+            return Err(AppError::Internal(format!(
+                "{path} points at {short}, which isn't on its remote, and the submodule isn't on a branch. Check out its branch and push it first."
+            )));
+        }
+        let config = |key: &str| s.run_string(&["config", &format!("branch.{branch}.{key}")]).unwrap_or_default().trim().to_string();
+        let (remote, merge) = (config("remote"), config("merge"));
+        if remote.is_empty() || merge.is_empty() {
+            return Err(AppError::Internal(format!(
+                "{path} points at {short}, which isn't on its remote, and {branch} there has no upstream. Push {branch} from the submodule first."
+            )));
+        }
+        if s.exec(&["merge-base", "--is-ancestor", oid, "HEAD"], &RunOptions::default()).is_err() {
+            return Err(AppError::Internal(format!(
+                "{path} points at {short}, which isn't on its remote or on {branch}. Push that commit from the submodule first."
+            )));
+        }
+        let upstream = format!("{remote}/{}", merge.trim_start_matches("refs/heads/"));
+        let commits = s
+            .run_with_codes(&["rev-list", "--count", "@{upstream}..HEAD"], &[0, 128])
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o).trim().parse().ok())
+            .unwrap_or(0);
+        plan.push(SubmodulePush { path: path.to_string(), branch, upstream, commits, remote, merge });
+    }
+    Ok(plan)
+}
+
+/// Pushes what [`submodules_to_push`] found; returns "path (branch)" for each.
+fn push_submodules(git: &Git) -> AppResult<Vec<String>> {
+    let mut pushed = Vec::new();
+    for p in submodules_to_push(git)? {
+        network(&git.at(&p.path), &["push", &p.remote, &format!("HEAD:{}", p.merge)])?;
+        pushed.push(format!("{} ({})", p.path, p.branch));
+    }
+    Ok(pushed)
+}
+
 fn network(git: &Git, args: &[&str]) -> AppResult<Out> {
     let mut full: Vec<&str> = args.to_vec();
     if git.reports_progress() && !full.is_empty() {
@@ -724,7 +803,8 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
             network(git, &["pull", "--prune", "--recurse-submodules=no", "--no-edit", "--autostash", flag])?
         }
         Push { remote, branch, set_upstream, force } => {
-            let mut args = vec!["push", "--recurse-submodules=on-demand"];
+            let pushed = push_submodules(git)?;
+            let mut args = vec!["push", "--recurse-submodules=check"];
             if *force {
                 args.push("--force-with-lease");
             }
@@ -737,7 +817,12 @@ fn perform(git: &Git, action: &Action) -> AppResult<Out> {
                     args.push(b);
                 }
             }
-            network(git, &args)?
+            let mut out = network(git, &args)?;
+            if !pushed.is_empty() {
+                let note = format!("Also pushed {}.", pushed.join(", "));
+                out.text = if out.text.is_empty() { note } else { format!("{note}\n{}", out.text) };
+            }
+            out
         }
         Merge { target, mode } => {
             let mut args = vec!["merge", "--no-edit"];

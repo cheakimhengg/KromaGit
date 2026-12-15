@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
-  BlameLine, Commit, ConflictFile, CommitDetails, DiffTarget, FileDiff, FileHistoryEntry, GitAction, ImagePair, OpOutcome, RefLabel, RefsPayload, RepoInfo, StatusPayload,
+  BlameLine, Commit, ConflictFile, CommitDetails, DiffTarget, FileDiff, FileHistoryEntry, GitAction, ImagePair, OpOutcome, RefLabel, RefsPayload, RepoInfo, StatusPayload, SubmodulePush,
 } from '@/types/git'
 import { mockApi } from './mock-backend'
 
@@ -19,6 +19,7 @@ export interface GitApi {
   readConflict(repo: string, path: string): Promise<ConflictFile>
   writeResolved(repo: string, path: string, text: string): Promise<void>
   resolveDeleted(repo: string, path: string, keep: boolean): Promise<void>
+  submodulesToPush(repo: string): Promise<SubmodulePush[]>
   mergeMessage(repo: string): Promise<string | null>
   runAction(repo: string, action: GitAction): Promise<OpOutcome>
   openInTerminal(path: string): Promise<void>
@@ -95,6 +96,7 @@ const tauriApi: GitApi = {
   readConflict: (repo, path) => invoke<ConflictFile>('read_conflict', { repo, path }),
   writeResolved: (repo, path, text) => invoke<void>('write_resolved', { repo, path, text }),
   resolveDeleted: (repo, path, keep) => invoke<void>('resolve_deleted', { repo, path, keep }),
+  submodulesToPush: (repo) => invoke<SubmodulePush[]>('submodules_to_push', { repo }),
   mergeMessage: (repo) => invoke<string | null>('merge_message', { repo }),
   runAction: (repo, action) => invoke<OpOutcome>('git_action', { repo, action }),
   openInTerminal: (path) => invoke<void>('open_in_terminal', { path }),

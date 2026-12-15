@@ -42,6 +42,7 @@ pub fn run() {
             commands::read_conflict,
             commands::write_resolved,
             commands::resolve_deleted,
+            commands::submodules_to_push,
             commands::merge_message,
             commands::terminal_open,
             commands::watch_repo,

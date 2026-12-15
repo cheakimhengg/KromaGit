@@ -8,7 +8,7 @@ import { useUiStore, type MenuItem } from '@/stores/ui'
 import type { DragRef } from '@/lib/ref-drag'
 import { ArrowUp, GitMerge, GitPullRequestArrow } from '@/lib/icons'
 import { gitApi, errorMessage } from '@/api/git'
-import type { DiffTarget, FileChange, GitAction, HeadState, HunkSelection, OpOutcome, PullMode, ResetMode, Worktree } from '@/types/git'
+import type { DiffTarget, FileChange, GitAction, HeadState, HunkSelection, OpOutcome, PullMode, ResetMode, SubmodulePush, Worktree } from '@/types/git'
 
 const ops = () => useOpsStore()
 const ui = () => useUiStore()
@@ -485,6 +485,26 @@ export async function push(opts: { force?: boolean; setUpstream?: boolean } = {}
       danger: true,
     })
     if (!ok) return
+  }
+  const root = useReposStore().activeTab?.path
+  if (root) {
+    let subs: SubmodulePush[]
+    try {
+      subs = await gitApi.submodulesToPush(root)
+    } catch (e) {
+      ui().toast({ kind: 'error', title: `Can't push ${branch} yet`, detail: errorMessage(e) }, 10000)
+      return
+    }
+    if (subs.length) {
+      const line = (s: SubmodulePush) => `${s.path} → ${s.upstream}${s.commits ? ` (${s.commits} ${s.commits === 1 ? 'commit' : 'commits'})` : ''}`
+      const ok = await ui().confirm({
+        title: subs.length === 1 ? `Also push ${subs[0].path}?` : `Also push ${subs.length} submodules?`,
+        message: subs.length === 1 ? line(subs[0]) : 'This commit points at their new commits.',
+        ...(subs.length > 1 ? { detail: subs.map(line) } : {}),
+        confirmLabel: 'Push all',
+      })
+      if (!ok) return
+    }
   }
   const setUpstream = opts.setUpstream || !snap?.head.upstream
   const action: GitAction = setUpstream

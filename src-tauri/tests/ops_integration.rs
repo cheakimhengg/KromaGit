@@ -404,3 +404,86 @@ fn restore_snapshot_refuses_during_a_merge() {
     let err = try_act(d, serde_json::json!({ "type": "restoreSnapshot", "branch": "main", "oid": head, "refs": [{ "name": "refs/heads/main", "oid": head }] })).unwrap_err();
     assert!(err.contains("abort the merge"), "{err}");
 }
+
+fn parent_with_submodule_on(branch: &str) -> (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir, tempfile::TempDir) {
+    let tmp = repo();
+    let d = tmp.path();
+    let sub_remote = tempfile::tempdir().unwrap();
+    sh(sub_remote.path(), &["-c", "init.defaultBranch=main", "init", "-q", "--bare"]);
+    let seed = tempfile::tempdir().unwrap();
+    sh(seed.path(), &["clone", "-q", sub_remote.path().to_str().unwrap(), "."]);
+    write(seed.path(), "s.txt", "1\n");
+    sh(seed.path(), &["add", "-A"]);
+    sh(seed.path(), &["commit", "-qm", "sub one"]);
+    sh(seed.path(), &["push", "-q", "origin", "HEAD:main"]);
+    sh(seed.path(), &["push", "-q", "origin", &format!("HEAD:{branch}")]);
+
+    let remote = tempfile::tempdir().unwrap();
+    sh(remote.path(), &["-c", "init.defaultBranch=main", "init", "-q", "--bare"]);
+    sh(d, &["remote", "add", "origin", remote.path().to_str().unwrap()]);
+    sh(d, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", "-b", branch, sub_remote.path().to_str().unwrap(), "sub"]);
+    sh(d, &["commit", "-qm", "add sub"]);
+    sh(d, &["push", "-qu", "origin", "main"]);
+    sh(d, &["config", "push.recurseSubmodules", "check"]);
+    let sub = d.join("sub");
+    sh(&sub, &["checkout", "-q", branch]);
+    (tmp, sub_remote, remote, seed)
+}
+
+#[test]
+fn push_sends_a_submodule_on_another_branch_to_its_own_upstream() {
+    let (tmp, sub_remote, remote, _seed) = parent_with_submodule_on("demo");
+    let d = tmp.path();
+    let sub = d.join("sub");
+    write(&sub, "s.txt", "2\n");
+    sh(&sub, &["commit", "-qam", "sub two on demo"]);
+    let sub_head = sh(&sub, &["rev-parse", "HEAD"]);
+    sh(d, &["commit", "-qam", "bump sub"]);
+
+    let out = act(d, serde_json::json!({ "type": "push", "remote": "origin", "branch": "main", "setUpstream": false, "force": false }));
+    assert_eq!(sh(sub_remote.path(), &["rev-parse", "demo"]), sub_head, "submodule pushed to its own branch");
+    assert_ne!(sh(sub_remote.path(), &["rev-parse", "main"]), sub_head, "the parent's branch name is not reused");
+    assert_eq!(sh(remote.path(), &["rev-parse", "main"]), sh(d, &["rev-parse", "HEAD"]));
+    assert!(out.output.contains("Also pushed sub (demo)"), "{}", out.output);
+
+    let again = act(d, serde_json::json!({ "type": "push", "remote": "origin", "branch": "main", "setUpstream": false, "force": false }));
+    assert!(!again.output.contains("Also pushed"), "nothing left to push in the submodule");
+}
+
+#[test]
+fn push_stops_with_a_clear_message_when_a_submodule_commit_cannot_be_pushed() {
+    let (tmp, _sub_remote, remote, _seed) = parent_with_submodule_on("demo");
+    let d = tmp.path();
+    let before = sh(remote.path(), &["rev-parse", "main"]);
+    let sub = d.join("sub");
+    write(&sub, "s.txt", "2\n");
+    sh(&sub, &["commit", "-qam", "sub two"]);
+    sh(&sub, &["checkout", "-q", "--detach"]);
+    sh(d, &["commit", "-qam", "bump sub"]);
+
+    let err = try_act(d, serde_json::json!({ "type": "push", "remote": "origin", "branch": "main", "setUpstream": false, "force": false })).unwrap_err();
+    assert!(err.contains("sub points at") && err.contains("isn't on a branch"), "{err}");
+    assert_eq!(sh(remote.path(), &["rev-parse", "main"]), before, "the parent is not pushed either");
+}
+
+#[test]
+fn submodule_push_plan_names_the_upstream_and_counts_commits_and_works_without_a_refspec() {
+    let (tmp, sub_remote, remote, _seed) = parent_with_submodule_on("demo");
+    let d = tmp.path();
+    let sub = d.join("sub");
+    sh(&sub, &["branch", "-q", "--set-upstream-to=origin/demo"]);
+    assert!(kromagit_lib::git::ops::submodules_to_push(&Git::new(d)).unwrap().is_empty(), "nothing new yet");
+
+    for n in ["2", "3"] {
+        write(&sub, "s.txt", &format!("{n}\n"));
+        sh(&sub, &["commit", "-qam", &format!("sub {n}")]);
+    }
+    sh(d, &["commit", "-qam", "bump sub"]);
+    let plan = kromagit_lib::git::ops::submodules_to_push(&Git::new(d)).unwrap();
+    assert_eq!(plan.len(), 1);
+    assert_eq!((plan[0].path.as_str(), plan[0].branch.as_str(), plan[0].upstream.as_str(), plan[0].commits), ("sub", "demo", "origin/demo", 2));
+
+    act(d, serde_json::json!({ "type": "push", "remote": null, "branch": null, "setUpstream": false, "force": false }));
+    assert_eq!(sh(sub_remote.path(), &["rev-parse", "demo"]), sh(&sub, &["rev-parse", "HEAD"]));
+    assert_eq!(sh(remote.path(), &["rev-parse", "main"]), sh(d, &["rev-parse", "HEAD"]));
+}

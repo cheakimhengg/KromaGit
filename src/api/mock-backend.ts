@@ -79,6 +79,7 @@ export const mockApi: GitApi = {
   },
   writeResolved: () => delay(undefined),
   resolveDeleted: () => delay(undefined),
+  submodulesToPush: () => delay([]),
   getFileImage: (_path, target) => delay(mockImage(target.path)),
   fileHistory: (path, file) => {
     const all = repo(path).commits

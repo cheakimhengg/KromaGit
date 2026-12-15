@@ -285,6 +285,11 @@ pub async fn write_resolved(repo: String, path: String, text: String) -> AppResu
 }
 
 #[tauri::command]
+pub async fn submodules_to_push(repo: String) -> AppResult<Vec<git::ops::SubmodulePush>> {
+    blocking(move || git::ops::submodules_to_push(&Git::new(repo))).await
+}
+
+#[tauri::command]
 pub async fn resolve_deleted(repo: String, path: String, keep: bool) -> AppResult<()> {
     blocking(move || git::conflict::resolve_deleted(&Git::new(repo), &path, keep)).await
 }

@@ -194,6 +194,11 @@ impl Git {
         &self.cwd
     }
 
+    /// The same runner inside a submodule (or any path below this repo).
+    pub fn at(&self, rel: &str) -> Git {
+        Git { cwd: self.cwd.join(rel), progress: self.progress.clone() }
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(git_binary());
         cmd.current_dir(&self.cwd)
