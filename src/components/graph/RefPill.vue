@@ -14,13 +14,7 @@ const icon = computed(() => {
     default: return props.hasRemote ? Cloud : Monitor
   }
 })
-const tip = computed(() => {
-  const r = props.refLabel
-  if (r.kind === 'stash') return props.label ?? r.name
-  if (r.kind === 'tag') return r.name
-  const where = r.kind === 'remote' ? 'only on the remote' : props.hasRemote ? 'on this machine and pushed' : 'only on this machine, not pushed'
-  return `${r.name}${r.current ? ' (checked out)' : ''} — ${where}`
-})
+const tip = computed(() => (props.refLabel.kind === 'stash' ? props.label ?? props.refLabel.name : props.refLabel.name))
 const style = computed(() =>
   props.refLabel.kind === 'stash'
     ? { background: 'var(--gw-surface-3)', color: 'var(--gw-muted)', borderColor: 'var(--gw-border-strong)' }
