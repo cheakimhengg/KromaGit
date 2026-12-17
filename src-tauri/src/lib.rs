@@ -38,6 +38,7 @@ pub fn run() {
             commands::clone_repo,
             commands::file_history,
             commands::blame_file,
+            commands::ignored_revs_count,
             commands::list_tree,
             commands::read_conflict,
             commands::write_resolved,
