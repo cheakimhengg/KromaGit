@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import {
-  AlertTriangle, ChevronDown, Copy, FolderOpen, FolderTree, List, Loader2, Pencil, ScanSearch, Search, Sparkles, X,
+  AlertTriangle, AppWindow, ChevronDown, Code2, Copy, FileDiff, FolderOpen, FolderTree, List, Loader2, Pencil, ScanSearch, Search, Sparkles, X,
 } from '@/lib/icons'
+import { isMac } from '@/lib/shortcuts'
 import Avatar from '@/components/common/Avatar.vue'
 import RefPill from '@/components/graph/RefPill.vue'
 import FileList from './FileList.vue'
@@ -142,9 +143,18 @@ function copy(text: string, what = 'Copied') {
 const isHead = computed(() => !!shown.value && shown.value.hash === repos.active?.snapshot.head.oid)
 function fileMenu(e: MouseEvent, f: FileChange) {
   const name = f.path.split('/').pop() ?? f.path
+  // Editor / default app / Finder act on the file as it is in the working tree now, so a file this commit deleted can't be opened.
+  const gone = f.status === 'D'
+  const finder = isMac ? 'Show in Finder' : navigator.userAgent.includes('Windows') ? 'Show in Explorer' : 'Show in folder'
   const items: MenuItem[] = [
+    { label: 'Open diff', icon: FileDiff, action: () => openFile(f) },
+    { label: 'Open in editor', icon: Code2, disabled: gone, action: () => git.openInEditor(f.path) },
+    { label: 'Open in default app', icon: AppWindow, disabled: gone, action: () => git.openFileDefault(f.path) },
+    { label: finder, icon: FolderOpen, disabled: gone, action: () => git.revealFile(f.path) },
+    { separator: true },
     { label: 'Copy file name', icon: Copy, action: () => copy(name, 'Copied file name') },
     { label: 'Copy path', icon: Copy, action: () => copy(f.path, 'Copied path') },
+    { label: 'Copy absolute path', icon: Copy, action: () => git.copyAbsolutePath(f.path) },
   ]
   ui.openMenu(e, items)
 }
