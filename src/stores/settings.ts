@@ -13,7 +13,7 @@ export const PROVIDERS: { id: ProviderId; name: string; cloud: boolean; blurb: s
   { id: 'ollama', name: 'Ollama', cloud: false, blurb: 'Runs on your machine. Free; nothing leaves your computer.', models: [] },
   { id: 'anthropic', name: 'Anthropic Claude', cloud: true, blurb: 'Bring your own API key.', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
   { id: 'openai', name: 'OpenAI', cloud: true, blurb: 'Bring your own API key.', models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o'] },
-  { id: 'gemini', name: 'Google Gemini', cloud: true, blurb: 'Bring your own API key.', models: ['gemini-2.5-flash', 'gemini-2.5-pro'] },
+  { id: 'gemini', name: 'Google Gemini', cloud: true, blurb: 'Bring your own API key.', models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'] },
 ]
 
 export const isCloud = (p: ProviderId): p is CloudProvider => p === 'anthropic' || p === 'openai' || p === 'gemini'

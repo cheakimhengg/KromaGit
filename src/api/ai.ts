@@ -25,7 +25,7 @@ export function defaultSettings(): Settings {
     general: { terminalApp: '', editorApp: '', showAvatars: true, reviewLink: false },
     ai: {
       provider: 'none',
-      models: { ollama: '', anthropic: 'claude-opus-5-5', openai: 'gpt-4.1-mini', gemini: 'gemini-2.5-flash' },
+      models: { ollama: '', anthropic: 'claude-opus-5-5', openai: 'gpt-4.1-mini', gemini: 'gemini-3.5-flash-lite' },
       ollamaUrl: 'http://localhost:11434',
       cloudConsent: {},
     },

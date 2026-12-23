@@ -28,7 +28,7 @@ impl Default for AiSettings {
             ("ollama", ""),
             ("anthropic", "claude-opus-5-5"),
             ("openai", "gpt-4.1-mini"),
-            ("gemini", "gemini-2.5-flash"),
+            ("gemini", "gemini-3.5-flash-lite"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
